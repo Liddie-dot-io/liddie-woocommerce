@@ -18,6 +18,9 @@ use Liddie\WooCommerce\Store\OrderRepository;
 use Liddie\WooCommerce\Store\ProcessedEventsTable;
 use LiddieWooCommerce\Vendor\Liddie\Http\Transport;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFactory;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFailure;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\LiddieApi;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Settings;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Log\RedactingLogger;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\PluginCore;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\Clock;
@@ -73,6 +76,16 @@ final class CoreFactory {
 			$clock,
 			new ApiFactory( $clock, self::transport_factory() )
 		);
+	}
+
+	/**
+	 * A Liddie API client for the stored settings (same transport and clock as the core).
+	 *
+	 * @param Settings $settings Stored settings.
+	 * @throws ApiFailure When the stored key is missing or malformed.
+	 */
+	public static function api( Settings $settings ): LiddieApi {
+		return ( new ApiFactory( self::$test_clock ?? new SystemClock(), self::transport_factory() ) )->create( $settings );
 	}
 
 	/**

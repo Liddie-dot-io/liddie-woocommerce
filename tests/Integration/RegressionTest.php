@@ -246,6 +246,58 @@ final class RegressionTest extends IntegrationCase {
 		self::assertSame( 'pending', self::fresh( $order )->get_status(), 'the payer can still send the rest from the payment page' );
 	}
 
+	/** @return iterable<string, array{string}> */
+	public static function closing_statuses(): iterable {
+		yield 'cancelled' => array( 'cancelled' );
+		yield 'refunded' => array( 'refunded' );
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'closing_statuses' )]
+	public function test_cancelling_an_unpaid_order_cancels_its_unfunded_liddie_payment( string $status ): void {
+		// Order 104 of the audit: the payment stayed WAITING and could still be paid.
+		$order   = $this->order();
+		$payment = $this->payment_for( $order );
+
+		self::fresh( $order )->update_status( $status, 'Merchant closes the order.' );
+
+		self::assertContains( '/api/v1/payments/' . $payment . '/cancel', array_column( $this->api->requests, 'path' ) );
+		self::assertSame( 'CANCELLED', $this->api->payments[ $payment ]['status'] );
+		self::assertStringContainsString( 'The unpaid Liddie payment ' . $payment . ' was cancelled', self::notes( $order ) );
+	}
+
+	public function test_a_payment_already_receiving_money_is_never_cancelled(): void {
+		$order   = $this->order();
+		$payment = $this->payment_for( $order );
+		$this->api->payments[ $payment ]['status'] = 'CONFIRMING';
+
+		self::fresh( $order )->update_status( 'cancelled', 'Merchant closes the order.' );
+
+		self::assertNotContains( '/api/v1/payments/' . $payment . '/cancel', array_column( $this->api->requests, 'path' ) );
+		self::assertSame( 'CONFIRMING', $this->api->payments[ $payment ]['status'] );
+		self::assertStringContainsString( 'is already receiving money, so it was left open', self::notes( $order ) );
+	}
+
+	public function test_a_payment_of_another_store_is_never_cancelled(): void {
+		$order   = $this->order();
+		$payment = $this->payment_for( $order, array( 'metadata' => array( PaymentBinding::META_STORE => 'st-anotherstore0123456789', PaymentBinding::META_ORDER => (string) $order->get_id() ) ) );
+
+		self::fresh( $order )->update_status( 'cancelled', 'Merchant closes the order.' );
+
+		self::assertNotContains( '/api/v1/payments/' . $payment . '/cancel', array_column( $this->api->requests, 'path' ) );
+	}
+
+	public function test_an_unreachable_liddie_leaves_a_note_and_changes_nothing(): void {
+		$order   = $this->order();
+		$payment = $this->payment_for( $order );
+		$this->api->overrides[ 'GET /api/v1/payments/' . $payment ] = static fn (): array => RoutedTransport::json( 503, array() );
+
+		self::fresh( $order )->update_status( 'cancelled', 'Merchant closes the order.' );
+
+		self::assertSame( 'cancelled', self::fresh( $order )->get_status() );
+		self::assertSame( 'WAITING', $this->api->payments[ $payment ]['status'] );
+		self::assertStringContainsString( 'could not be cancelled right now', self::notes( $order ) );
+	}
+
 	/** Makes the order's claim older than the stall window. */
 	private static function age_claim( \WC_Order $order ): void {
 		$wpdb = Db::wpdb();
