@@ -14,6 +14,7 @@ use Liddie\WooCommerce\I18n\Messages;
 use Liddie\WooCommerce\Reconcile\Scheduler;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Environment;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ReconcileReport;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -24,6 +25,8 @@ final class Command {
 
 	/**
 	 * Read back the payments of Liddie orders still awaiting payment, once (the scheduled job).
+	 * Exits with status 1 when a payment could not be read or the run stopped early, so a cron
+	 * or monitoring wrapper notices.
 	 *
 	 * ## OPTIONS
 	 *
@@ -61,6 +64,7 @@ final class Command {
 					)
 				)
 			);
+			self::exit_on_trouble( $report );
 			return;
 		}
 		\WP_CLI::log(
@@ -78,6 +82,28 @@ final class Command {
 		}
 		if ( 'edge_challenge' === $report->stoppedReason ) {
 			\WP_CLI::warning( 'The network protection in front of Liddie challenged the request; try again in a few minutes.' );
+		}
+		self::exit_on_trouble( $report );
+	}
+
+	/**
+	 * Whether a reconcile run needs attention: a payment could not be read, or the run stopped
+	 * before checking every order.
+	 *
+	 * @param ReconcileReport $report Outcome of one run.
+	 */
+	public static function failed( ReconcileReport $report ): bool {
+		return $report->failures > 0 || null !== $report->stoppedReason;
+	}
+
+	/**
+	 * Ends the command with status 1 when the run needs attention.
+	 *
+	 * @param ReconcileReport $report Outcome of one run.
+	 */
+	private static function exit_on_trouble( ReconcileReport $report ): void {
+		if ( self::failed( $report ) ) {
+			\WP_CLI::halt( 1 );
 		}
 	}
 
