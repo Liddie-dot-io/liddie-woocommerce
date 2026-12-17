@@ -86,6 +86,8 @@ final class ReturnPage {
 		add_action( 'template_redirect', array( self::class, 'on_template_redirect' ), 5 );
 		add_filter( 'woocommerce_thankyou_order_received_text', array( self::class, 'order_received_text' ), 10, 2 );
 		add_filter( 'woocommerce_endpoint_order-received_title', array( self::class, 'page_title' ), 10, 1 );
+		// Block themes: the Order Confirmation template prints its own heading through this filter.
+		add_filter( 'woocommerce_thankyou_order_received_title', array( self::class, 'block_title' ), 10, 2 );
 		add_action( 'wp_head', array( self::class, 'refresh_while_processing' ), 1 );
 	}
 
@@ -224,6 +226,23 @@ final class ReturnPage {
 		}
 		$order_id = (int) array_key_first( self::$statuses );
 		return self::title_for( self::$statuses[ $order_id ], self::$stages[ $order_id ] ?? self::CHECKING ) ?? $title;
+	}
+
+	/**
+	 * The heading of the Order Confirmation template of a block theme (its status block prints
+	 * "Order received" for every open order, whatever happened to the payment).
+	 *
+	 * @param mixed $title Default title.
+	 * @param mixed $order Order.
+	 */
+	public static function block_title( $title, $order = null ): string {
+		$title    = is_string( $title ) ? $title : '';
+		$order_id = $order instanceof \WC_Order ? $order->get_id() : 0;
+		$status   = self::$statuses[ $order_id ] ?? null;
+		if ( null === $status ) {
+			return $title;
+		}
+		return self::title_for( $status, self::$stages[ $order_id ] ?? self::CHECKING ) ?? $title;
 	}
 
 	/**
