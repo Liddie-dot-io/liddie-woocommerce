@@ -25,8 +25,9 @@ defined( 'ABSPATH' ) || exit;
  */
 final class WebhookController {
 
-	public const NAMESPACE = 'liddie/v1';
-	public const ROUTE     = '/webhook';
+	/** REST namespace. Not named NAMESPACE: PHP 8.6 deprecates a class constant called namespace. */
+	public const REST_NAMESPACE = 'liddie/v1';
+	public const ROUTE          = '/webhook';
 
 	/** Larger bodies are refused before any processing. */
 	private const MAX_BODY_BYTES = 262144;
@@ -43,7 +44,7 @@ final class WebhookController {
 	 */
 	public static function register_route(): void {
 		register_rest_route(
-			self::NAMESPACE,
+			self::REST_NAMESPACE,
 			self::ROUTE,
 			array(
 				'methods'             => 'POST',
@@ -58,7 +59,7 @@ final class WebhookController {
 	 * The public URL to configure in the Liddie dashboard.
 	 */
 	public static function url(): string {
-		return rest_url( self::NAMESPACE . self::ROUTE );
+		return rest_url( self::REST_NAMESPACE . self::ROUTE );
 	}
 
 	/**

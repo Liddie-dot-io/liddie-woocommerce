@@ -6,6 +6,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ## [Unreleased]
 
+### Fixed
+
+- PHP 8.6 deprecation: the webhook controller declared a class constant called `NAMESPACE`,
+  which PHP 8.6 deprecates. It is now `WebhookController::REST_NAMESPACE`; the webhook
+  address (`/wp-json/liddie/v1/webhook`) is unchanged.
+
 ## [0.3.1] - 2026-12-17
 
 ### Fixed
