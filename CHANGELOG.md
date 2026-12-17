@@ -27,6 +27,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ### Fixed
 
+- A return page reloaded within ten seconds of the last read showed "Confirming" for an expired
+  or cancelled payment; the visit now repeats the last answer.
+- On a phone, the classic checkout split a coin name inside a word ("(Polygon" and ")"); names
+  now break between words and narrow tiles use a smaller icon and gaps.
 - The order panel showed the order total on the "Invoiced" line, hiding the amount mismatch on
   orders held for review. It now shows the fiat amount Liddie invoiced (from the payment
   read-back), lists the order total separately and marks a difference.

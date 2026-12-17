@@ -3,6 +3,7 @@
 .liddie-checkout {
 	display: grid;
 	gap: 12px;
+	container-type: inline-size;
 }
 
 .liddie-checkout p {
@@ -96,7 +97,7 @@
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
-	overflow-wrap: anywhere;
+	overflow-wrap: break-word;
 }
 
 .liddie-currency__name {
@@ -106,6 +107,21 @@
 .liddie-currency__minimum {
 	font-size: 0.8em;
 	font-weight: 600;
+}
+
+/* A narrow payment box (a phone inside the classic checkout's padded panel): smaller icon
+   and gaps leave room for a whole word such as "(Polygon)". */
+@container (max-width: 300px) {
+	.liddie-currency {
+		grid-template-columns: 20px minmax(0, 1fr);
+		column-gap: 6px;
+		padding: 8px 6px;
+	}
+
+	.liddie-currency__icon {
+		width: 20px;
+		height: 20px;
+	}
 }
 
 @media (max-width: 339px) {
