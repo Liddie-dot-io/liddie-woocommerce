@@ -72,11 +72,19 @@ final class ReturnPage {
 	private static array $pay_urls = array();
 
 	/**
+	 * For a partly paid order: what was received and what is still due, by order id.
+	 *
+	 * @var array<int, array{received: string, invoiced: string, due: string, unit: string}|null>
+	 */
+	private static array $remaining = array();
+
+	/**
 	 * Registers the hooks.
 	 */
 	public static function register(): void {
 		add_action( 'template_redirect', array( self::class, 'on_template_redirect' ), 5 );
 		add_filter( 'woocommerce_thankyou_order_received_text', array( self::class, 'order_received_text' ), 10, 2 );
+		add_filter( 'woocommerce_endpoint_order-received_title', array( self::class, 'page_title' ), 10, 1 );
 		add_action( 'wp_head', array( self::class, 'refresh_while_processing' ), 1 );
 	}
 
@@ -97,10 +105,13 @@ final class ReturnPage {
 		}
 		$status                      = self::status_for( $order );
 		self::$statuses[ $order_id ] = $status;
+		$fresh                       = wc_get_order( $order_id );
+		$fresh                       = $fresh instanceof \WC_Order ? $fresh : $order;
 		if ( CustomerStatus::Processing === $status ) {
-			$fresh                       = wc_get_order( $order_id );
-			$fresh                       = $fresh instanceof \WC_Order ? $fresh : $order;
-			self::$stages[ $order_id ]   = self::stage_of( OrderRepository::meta_string( $fresh, OrderRepository::META_STATUS ) );
+			self::$stages[ $order_id ]    = self::stage_of( OrderRepository::meta_string( $fresh, OrderRepository::META_STATUS ) );
+			self::$pay_urls[ $order_id ]  = $fresh->get_checkout_payment_url();
+			self::$remaining[ $order_id ] = self::remaining_text( $fresh );
+		} elseif ( in_array( $status, array( CustomerStatus::Expired, CustomerStatus::Cancelled ), true ) && $fresh->needs_payment() ) {
 			self::$pay_urls[ $order_id ] = $fresh->get_checkout_payment_url();
 		}
 	}
@@ -159,7 +170,9 @@ final class ReturnPage {
 	}
 
 	/**
-	 * Replaces the generic "order received" line with the Liddie status.
+	 * Replaces the generic "order received" line with the Liddie status, with a link back to
+	 * the payment page whenever the payer can still pay (not paid yet, partly paid, expired or
+	 * cancelled payment on an order that still needs payment).
 	 *
 	 * @param string             $text  Default text.
 	 * @param \WC_Order|int|null $order Order.
@@ -170,15 +183,116 @@ final class ReturnPage {
 		if ( null === $status ) {
 			return (string) $text;
 		}
+		$pay_url = self::$pay_urls[ $order_id ] ?? '';
 		if ( CustomerStatus::Processing !== $status ) {
-			return esc_html( Messages::for_status( $status ) );
+			$link = '' === $pay_url ? '' : ' <a class="liddie-return__pay" href="' . esc_url( $pay_url ) . '">' . esc_html__( 'Pay for this order', 'liddie-for-woocommerce' ) . '</a>';
+			return esc_html( Messages::for_status( $status ) ) . $link;
 		}
 		$stage = self::$stages[ $order_id ] ?? self::CHECKING;
 		$link  = '';
-		if ( in_array( $stage, array( self::AWAITING, self::PARTIAL ), true ) && '' !== ( self::$pay_urls[ $order_id ] ?? '' ) ) {
-			$link = ' <a href="' . esc_url( self::$pay_urls[ $order_id ] ) . '">' . esc_html__( 'Return to the payment page', 'liddie-for-woocommerce' ) . '</a>';
+		if ( in_array( $stage, array( self::AWAITING, self::PARTIAL ), true ) && '' !== $pay_url ) {
+			$link = ' <a class="liddie-return__pay" href="' . esc_url( $pay_url ) . '">' . esc_html__( 'Return to the payment page', 'liddie-for-woocommerce' ) . '</a>';
+		}
+		$remaining = self::$remaining[ $order_id ] ?? null;
+		if ( self::PARTIAL === $stage && null !== $remaining ) {
+			return esc_html( self::partial_text( $remaining ) ) . $link;
 		}
 		return esc_html( self::processing_text( $stage, self::$reloading[ $order_id ] ?? self::should_refresh( $stage, self::refreshes_done( $order_id ) ) ) ) . $link;
+	}
+
+	/**
+	 * The page heading: says what happened to the payment instead of a plain "Order received"
+	 * while the order is not paid.
+	 *
+	 * @param mixed $title Default title.
+	 */
+	public static function page_title( $title ): string {
+		$title = is_string( $title ) ? $title : '';
+		if ( 1 !== count( self::$statuses ) ) {
+			return $title;
+		}
+		$order_id = (int) array_key_first( self::$statuses );
+		return self::title_for( self::$statuses[ $order_id ], self::$stages[ $order_id ] ?? self::CHECKING ) ?? $title;
+	}
+
+	/**
+	 * Heading for a status, or null to keep WooCommerce's.
+	 *
+	 * @param CustomerStatus $status Status.
+	 * @param string         $stage  Stage of a Processing status.
+	 */
+	public static function title_for( CustomerStatus $status, string $stage ): ?string {
+		return match ( $status ) {
+			CustomerStatus::Expired => __( 'Payment expired', 'liddie-for-woocommerce' ),
+			CustomerStatus::Cancelled => __( 'Payment cancelled', 'liddie-for-woocommerce' ),
+			CustomerStatus::Underpaid, CustomerStatus::UnderReview => __( 'Payment under review', 'liddie-for-woocommerce' ),
+			CustomerStatus::Unknown => __( 'Payment not found', 'liddie-for-woocommerce' ),
+			CustomerStatus::Processing => match ( $stage ) {
+				self::AWAITING => __( 'Awaiting payment', 'liddie-for-woocommerce' ),
+				self::PARTIAL => __( 'Partially paid', 'liddie-for-woocommerce' ),
+				default => __( 'Confirming payment', 'liddie-for-woocommerce' ),
+			},
+			default => null,
+		};
+	}
+
+	/**
+	 * Received, invoiced and still-due crypto amounts of a partly paid order, from the last
+	 * Liddie read (display only), or null when they are not usable.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return array{received: string, invoiced: string, due: string, unit: string}|null
+	 */
+	public static function remaining_text( \WC_Order $order ): ?array {
+		$invoiced = OrderRepository::meta_string( $order, OrderRepository::META_AMOUNT );
+		$received = OrderRepository::meta_string( $order, OrderRepository::META_AMOUNT_PAID );
+		$unit     = OrderRepository::meta_string( $order, OrderRepository::META_CURRENCY );
+		$due      = self::subtract( $invoiced, $received );
+		if ( null === $due || 1 !== preg_match( '/^[A-Z0-9_]{2,20}$/D', $unit ) ) {
+			return null;
+		}
+		return array(
+			'received' => $received,
+			'invoiced' => $invoiced,
+			'due'      => $due,
+			'unit'     => $unit,
+		);
+	}
+
+	/**
+	 * What the payer reads for a partly paid order.
+	 *
+	 * @param array{received: string, invoiced: string, due: string, unit: string} $remaining Amounts.
+	 */
+	public static function partial_text( array $remaining ): string {
+		return sprintf(
+			/* translators: 1: amount received; 2: amount invoiced; 3: still due; 4: cryptocurrency, for example LTC */
+			__( 'We received %1$s of %2$s %4$s. Send the remaining %3$s %4$s from the payment page to complete your order.', 'liddie-for-woocommerce' ),
+			$remaining['received'],
+			$remaining['invoiced'],
+			$remaining['due'],
+			$remaining['unit']
+		);
+	}
+
+	/**
+	 * Exact a - b for plain decimals with at most 8 decimals; null when b >= a or a value is unusable.
+	 *
+	 * @param string $a Minuend.
+	 * @param string $b Subtrahend.
+	 */
+	public static function subtract( string $a, string $b ): ?string {
+		$pattern = '/^(\d{1,10})(?:\.(\d{1,8}))?$/D';
+		if ( 1 !== preg_match( $pattern, $a, $x ) || 1 !== preg_match( $pattern, $b, $y ) ) {
+			return null;
+		}
+		$scaled = static fn ( string $whole, string $fraction ): int => (int) $whole * 100000000 + (int) str_pad( $fraction, 8, '0' );
+		$diff   = $scaled( $x[1], $x[2] ?? '' ) - $scaled( $y[1], $y[2] ?? '' );
+		if ( $diff <= 0 ) {
+			return null;
+		}
+		$text = intdiv( $diff, 100000000 ) . '.' . str_pad( (string) ( $diff % 100000000 ), 8, '0', STR_PAD_LEFT );
+		return rtrim( rtrim( $text, '0' ), '.' );
 	}
 
 	/**

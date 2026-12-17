@@ -186,6 +186,27 @@ final class OrderFlowTest extends IntegrationCase {
 		set_query_var( 'order-pay', '' );
 	}
 
+	public function test_an_expired_payment_return_page_links_to_paying_the_order_again(): void {
+		// Order 88 of the audit: "You can pay the order again." had no link.
+		$order   = $this->order();
+		$payment = $this->payment_for( $order );
+		$this->api->payments[ $payment ]['status'] = 'EXPIRED';
+		set_query_var( 'order-received', (string) $order->get_id() );
+		$_GET['key'] = $order->get_order_key();
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
+		ReturnPage::on_template_redirect();
+		$text = ReturnPage::order_received_text( 'Thank you.', self::fresh( $order ) );
+
+		remove_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		unset( $_GET['key'] );
+		set_query_var( 'order-received', '' );
+		self::assertStringContainsString( 'The payment expired before it was completed.', $text );
+		self::assertStringContainsString( 'Pay for this order</a>', $text );
+		self::assertStringContainsString( esc_url( self::fresh( $order )->get_checkout_payment_url() ), $text );
+		self::assertSame( 'Payment expired', ReturnPage::page_title( 'Order received' ) );
+	}
+
 	public function test_a_bare_400_above_the_minimum_is_not_blamed_on_the_amount(): void {
 		$order                          = $this->order( '30.00' );
 		$_POST[ CurrencyPicker::FIELD ] = 'USDT_TRC20';

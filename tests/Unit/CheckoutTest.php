@@ -15,6 +15,7 @@ use Liddie\WooCommerce\Checkout\Minimums;
 use Liddie\WooCommerce\Checkout\ReturnPage;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Store\OrderRepository;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\OrderState;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumCheck;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreationFailed;
@@ -178,6 +179,34 @@ final class CheckoutTest extends TestCase {
 		self::assertStringContainsString( 'not received your payment yet', ReturnPage::processing_text( ReturnPage::AWAITING, false ) );
 		self::assertStringContainsString( 'part of your payment', ReturnPage::processing_text( ReturnPage::PARTIAL, false ) );
 		self::assertStringContainsString( 'being confirmed', ReturnPage::processing_text( ReturnPage::CONFIRMING, true ) );
+	}
+
+	public function test_return_page_names_what_is_still_due_on_a_partial_payment(): void {
+		self::assertSame( '0.28767097', ReturnPage::subtract( '0.57534194', '0.28767097' ) );
+		self::assertSame( '1.5', ReturnPage::subtract( '2', '0.5' ) );
+		self::assertNull( ReturnPage::subtract( '1', '1' ), 'nothing due' );
+		self::assertNull( ReturnPage::subtract( '1', '2' ) );
+		self::assertNull( ReturnPage::subtract( '1e3', '1' ) );
+		self::assertNull( ReturnPage::subtract( '', '0' ) );
+		self::assertSame(
+			'We received 0.28767097 of 0.57534194 LTC. Send the remaining 0.28767097 LTC from the payment page to complete your order.',
+			ReturnPage::partial_text(
+				array(
+					'received' => '0.28767097',
+					'invoiced' => '0.57534194',
+					'due'      => '0.28767097',
+					'unit'     => 'LTC',
+				)
+			)
+		);
+	}
+
+	public function test_return_page_heading_says_what_happened_to_the_payment(): void {
+		self::assertSame( 'Payment expired', ReturnPage::title_for( CustomerStatus::Expired, ReturnPage::CHECKING ) );
+		self::assertSame( 'Payment cancelled', ReturnPage::title_for( CustomerStatus::Cancelled, ReturnPage::CHECKING ) );
+		self::assertSame( 'Partially paid', ReturnPage::title_for( CustomerStatus::Processing, ReturnPage::PARTIAL ) );
+		self::assertSame( 'Awaiting payment', ReturnPage::title_for( CustomerStatus::Processing, ReturnPage::AWAITING ) );
+		self::assertNull( ReturnPage::title_for( CustomerStatus::Paid, ReturnPage::CHECKING ), 'a paid order keeps "Order received"' );
 	}
 
 	public function test_return_page_reloads_only_while_confirming_and_at_most_the_cap(): void {
