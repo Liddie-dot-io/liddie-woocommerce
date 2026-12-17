@@ -14,6 +14,17 @@ use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
 
 final class BlockReturnHeadingTest extends IntegrationCase {
 
+	protected function tearDown(): void {
+		try {
+			// The page keeps per-request state; one request shows one order, so clear it.
+			foreach ( array( 'statuses', 'stages', 'pay_urls', 'remaining', 'reloading' ) as $property ) {
+				( new \ReflectionProperty( ReturnPage::class, $property ) )->setValue( null, array() );
+			}
+		} finally {
+			parent::tearDown();
+		}
+	}
+
 	public function test_the_block_theme_heading_says_what_happened_to_the_payment(): void {
 		$order = $this->order( '35.00', 'EUR' );
 		$this->payment_for( $order, array( 'status' => 'EXPIRED' ) );
