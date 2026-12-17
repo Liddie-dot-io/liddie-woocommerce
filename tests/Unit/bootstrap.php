@@ -11,7 +11,7 @@
 declare(strict_types=1);
 
 define( 'ABSPATH', __DIR__ . '/' );
-define( 'LIDDIE_WC_VERSION', '0.1.0' );
+define( 'LIDDIE_WC_VERSION', '0.2.0' );
 define( 'LIDDIE_WC_FILE', dirname( __DIR__, 2 ) . '/liddie-for-woocommerce.php' );
 
 require dirname( __DIR__, 2 ) . '/vendor/autoload.php';

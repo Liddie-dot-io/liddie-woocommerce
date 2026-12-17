@@ -6,12 +6,46 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
+### Added
+
+- Cancelling or refunding an order cancels its Liddie payment while no money has been received;
+  a payment already receiving money is kept, with an order note.
+- The order panel links to the payment in the Liddie dashboard and shows the invoiced amount and
+  what is received and outstanding, with an approximate store-currency figure.
+- The return page has a page title per state and a "Pay for this order" link after an expired or
+  cancelled payment.
+- The review alert links to the list of flagged orders and counts all of them (it was capped at
+  100); it shows only on the dashboard and WooCommerce screens.
+- Stored settings the core refuses are logged once per six hours (field name only) and shown to
+  shop managers, instead of hiding the payment method silently.
+- `wp liddie reconcile` exits with status 1 when a payment could not be read or the run stopped
+  early.
+- README and FAQ: how refunds work (in the Liddie dashboard; "Refund manually" sends no money).
+- The test suites are analysed with PHPStan at level 6 (`phpstan-tests.neon.dist`), and the admin
+  nonce and capability guards and the uninstall routine have tests.
+
 ### Fixed
 
-- A EUR store now warns about and disables a cryptocurrency whose USD minimum is certainly above
-  the order total (for example USDT (TRON), minimum 25 USD, on a 1 or 3 EUR cart), in the classic
-  and block checkouts; a total that may be below shows the minimum without disabling. A refused
-  below-minimum payment names the minimum in USD in every store currency.
+- Minimums are named in the store currency. A refused payment shows the minimum Liddie stated
+  (for example "minimum 4.60 EUR" for LTC); the picker reuses that figure and the EUR/USD rate it
+  implies. Before Liddie has stated one, a EUR store disables a cryptocurrency only when the total
+  is certainly below its minimum and otherwise shows "Below the minimum". When no cryptocurrency
+  can take the order, the checkout says so and names the lowest minimum. The minimum line sits
+  under the coin name and the picker keeps two columns on phones.
+- A paid order that the merchant moves back to pending, on-hold or failed is never fulfilled a
+  second time by a webhook, the return page or the scheduled check.
+- Each order note is written once, also after the plugin's event memory was lost (reinstall).
+- Settings errors are shown inline per field with one summary notice; a warning appears when the
+  webhook address is not public HTTPS; the stored webhook secret shows as "Stored (hidden)".
+- Uninstall clears every named transient through the transient API (persistent object caches).
+- Failure notes on the order name the cause in plain English.
+
+### Changed
+
+- Liddie plugin core 0.2.0 (bundled): "awaiting payment" and "partially paid" payer states, and
+  the stated minimum carried in a coded below-minimum refusal.
 - The checkout reads all minimums with one public request (2 second timeout) instead of one per
   cryptocurrency; the scheduled check keeps the cache warm.
 - Choosing another cryptocurrency for the same order cancels the unfunded payment and starts one

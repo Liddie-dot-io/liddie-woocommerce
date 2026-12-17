@@ -50,11 +50,30 @@ shows a notice.
   same read-back, so a lost webhook never strands a payment.
 - **Idempotent creation.** The idempotency key is derived from the store id, the order, the
   attempt, the total and the currency, so a double submit never creates a second payment.
-- **Minimums.** Cryptocurrencies whose published minimum is above a USD total are disabled at
-  checkout with the minimum. If Liddie still refuses a payment for the amount (with a minimum
-  error code, or a bare HTTP 400 that the published minimum corroborates), the payer sees
-  "This amount is below the minimum for the selected payment method (25.00 USD)..." and the
-  merchant gets an order note naming the cryptocurrency and the minimum.
+- **Minimums.** Each cryptocurrency has a minimum order. The picker shows it in the store
+  currency and disables a cryptocurrency whose minimum is certainly above the order total:
+  - in a USD store the published minimum is exact;
+  - in a EUR store the plugin uses the EUR minimum Liddie stated in an earlier refusal, or an
+    estimate from the EUR/USD rate that refusal implied (with a 2% margin). Before Liddie has
+    stated one, a cryptocurrency is disabled only when the total is certainly below the minimum
+    at any plausible rate, and a total that may be below shows "Below the minimum" without
+    disabling it.
+
+  If Liddie still refuses a payment for the amount (`AMOUNT_BELOW_MINIMUM`, or a bare HTTP 400
+  that the published minimum corroborates), the payer sees "This amount is below the minimum
+  for the selected payment method (minimum 4.60 EUR)..." with the figure Liddie stated, and the
+  merchant gets an order note naming the cryptocurrency and the minimum. When no
+  cryptocurrency can take the order, the checkout says so and names the lowest minimum.
+
+## Refunds
+
+Refunds are made in the Liddie dashboard, not in WooCommerce: a crypto refund needs the payer's
+address, and Liddie sends it from the merchant balance. The plugin does not declare refund
+support, so WooCommerce offers only "Refund manually", which records the refund on the order
+(and restocks items when asked) but sends no money. The order panel links to the payment in the Liddie
+dashboard. Marking an order Cancelled or Refunded also cancels its Liddie payment while no money
+has been received; a payment that is already receiving money is left as it is, with an order
+note.
 
 ## Troubleshooting
 

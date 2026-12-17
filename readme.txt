@@ -4,7 +4,7 @@ Tags: crypto, payments, bitcoin, usdt, stablecoin
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 0.1.0
+Stable tag: 0.2.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -75,9 +75,13 @@ Only after the plugin has read the payment back from Liddie and found it settled
 
 Nothing is lost. When the payer returns to the order page, the plugin reads the payment from Liddie. A scheduled check also reads every order still awaiting payment every 10 minutes.
 
+= How do I refund a payment? =
+
+Refund it in the Liddie dashboard (the order panel links to the payment). A crypto refund needs the payer's address and is sent from your Liddie balance, so WooCommerce offers only "Refund manually": it records the refund on the order but sends no money. Cancelling or refunding an order in WooCommerce also cancels its Liddie payment while no money has been received.
+
 = Why does the checkout say the amount is below the minimum? =
 
-Each cryptocurrency has a minimum order, because network fees make very small payments uneconomic. Cryptocurrencies whose minimum is above the order total are shown as unavailable. If the payer still chooses one, the checkout explains that the total is below the minimum and asks for another cryptocurrency or more items.
+Each cryptocurrency has a minimum order, because network fees make very small payments uneconomic. The checkout shows each minimum in the store currency, and cryptocurrencies whose minimum is above the order total are shown as unavailable. In a EUR store a minimum may at first be shown as "Below the minimum" without a figure, until Liddie has stated the EUR minimum once. If the payer still chooses one, the checkout explains that the total is below the minimum and asks for another cryptocurrency or more items.
 
 = The checkout says the payment method is not available. =
 
@@ -107,10 +111,22 @@ WooCommerce > Status > Logs, source `liddie-for-woocommerce`. Turn on "Debug log
 
 == Changelog ==
 
+= 0.2.0 =
+* Minimums are shown and explained in the store currency (EUR or USD), with the figure Liddie states; the checkout says so when no cryptocurrency can take the order.
+* A paid order moved back to pending, on-hold or failed is never fulfilled a second time.
+* Cancelling or refunding an order cancels its unfunded Liddie payment.
+* The return page lets the payer pay again after an expired or cancelled payment.
+* The order panel links to the payment in the Liddie dashboard and shows what is outstanding.
+* Clearer settings errors, a warning when Liddie cannot reach the webhook address, and a link from the review alert to the flagged orders.
+* Each order note is written once; uninstall clears every cached value.
+
 = 0.1.0 =
 * First release: classic and block checkout, HPOS, cryptocurrency picker with minimums, verified webhooks, return page and scheduled payment check, order panel, connection test.
 
 == Upgrade Notice ==
+
+= 0.2.0 =
+Minimums in the store currency, no second fulfilment of a paid order, and automatic cancellation of unfunded payments. Recommended for every store.
 
 = 0.1.0 =
 First release.
