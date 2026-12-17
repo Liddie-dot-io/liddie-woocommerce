@@ -177,3 +177,50 @@
 	width: 20px;
 	height: auto;
 }
+
+/* Sandbox: a small, quiet notice under the option (same look as the PrestaShop module). */
+.liddie-checkout__test-mode {
+	padding: 6px 10px;
+	border-left: 3px solid #2262ff;
+	background: rgba(34, 98, 255, 0.07);
+	font-size: 0.875em;
+}
+
+/* Order-received page. WooCommerce prints the status inside a paragraph (classic template and
+   the Order Confirmation block), so the markup is spans laid out as blocks. */
+.liddie-return {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 0.75em;
+}
+
+.liddie-return__message {
+	display: block;
+}
+
+.liddie-return__amounts {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 0.25em 1em;
+}
+
+.liddie-return__label {
+	opacity: 0.8;
+}
+
+.liddie-return__value {
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: break-word;
+}
+
+.liddie-return__actions {
+	display: block;
+}
+
+.liddie-return__actions .liddie-return__pay {
+	display: inline-block;
+	font-size: 1rem;
+	text-decoration: none;
+}

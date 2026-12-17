@@ -114,21 +114,68 @@ final class Messages {
 	}
 
 	/**
-	 * The payer's message for a total below the minimum, naming the minimum when it is known
-	 * in the order currency (CustomerMessages::BELOW_MINIMUM_WITH_FIGURE / BELOW_MINIMUM).
+	 * The payer's message for a total below the minimum (CustomerMessages::belowMinimum() in the
+	 * order context): "for the selected payment method" when a coin was chosen, "to pay with
+	 * crypto" when the payer picks the coin on Liddie (null ticker); "may be below" when Liddie
+	 * did not say so for certain, which never quotes a figure; otherwise the minimum in the
+	 * order currency when it is known.
 	 *
-	 * @param array{0: string, 1: string}|null $figure Minimum amount and ISO currency.
+	 * @param string|null                      $ticker  The coin chosen, null when none was.
+	 * @param bool                             $certain Whether Liddie said so for certain.
+	 * @param array{0: string, 1: string}|null $figure  Minimum amount and ISO currency.
 	 */
-	public static function below_minimum( ?array $figure ): string {
-		if ( null !== $figure ) {
-			return sprintf(
-				/* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
-				__( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
-				$figure[0],
-				$figure[1]
-			);
+	public static function below_minimum( ?string $ticker, bool $certain = true, ?array $figure = null ): string {
+		if ( ! $certain ) {
+			return null === $ticker
+				? __( 'This amount may be below the minimum to pay with crypto. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' )
+				: __( 'This amount may be below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
 		}
-		return __( 'This amount is below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
+		if ( null !== $figure ) {
+			return null === $ticker
+				? sprintf(
+					/* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
+					__( 'This amount is below the minimum to pay with crypto (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
+					$figure[0],
+					$figure[1]
+				)
+				: sprintf(
+					/* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
+					__( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
+					$figure[0],
+					$figure[1]
+				);
+		}
+		return null === $ticker
+			? __( 'This amount is below the minimum to pay with crypto. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' )
+			: __( 'This amount is below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * The notice shown at checkout while the sandbox environment is active
+	 * (Terms::TEST_MODE_NOTICE).
+	 */
+	public static function test_mode_notice(): string {
+		return __( 'Test mode: no real money is moved.', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * Label of the setting that lists the coins the payer may choose from (Terms::ACCEPTED_COINS).
+	 */
+	public static function accepted_coins(): string {
+		return __( 'Accepted coins', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * The two environments as the term table names them (Terms::ENVIRONMENT_SANDBOX and
+	 * Terms::ENVIRONMENT_PRODUCTION).
+	 *
+	 * @return array{sandbox: string, production: string}
+	 */
+	public static function environment_labels(): array {
+		return array(
+			'sandbox'    => __( 'Sandbox (test payments)', 'liddie-for-woocommerce' ),
+			'production' => __( 'Production (real payments)', 'liddie-for-woocommerce' ),
+		);
 	}
 
 	/**
@@ -139,13 +186,17 @@ final class Messages {
 	}
 
 	/**
-	 * What the payer sees when the payment could not be started.
+	 * What the payer sees when the payment could not be started
+	 * (CustomerMessages::forRefusal() in the order context), with the minimum in the order
+	 * currency for a certain below-minimum refusal when it is known.
 	 *
 	 * @param PaymentCreationFailed $failure        The core's failure.
+	 * @param string|null           $ticker         The coin the payment was requested in; null when
+	 *                                              the payer picks it on Liddie.
 	 * @param string|null           $order_currency ISO currency of the order; a minimum stated in
 	 *                                              another currency is not shown (never a USD figure in a EUR store).
 	 */
-	public static function for_creation_failure( PaymentCreationFailed $failure, ?string $order_currency = null ): string {
+	public static function for_creation_failure( PaymentCreationFailed $failure, ?string $ticker, ?string $order_currency = null ): string {
 		switch ( $failure->reason ) {
 			case PaymentCreationFailed::NOT_CONFIGURED:
 			case PaymentCreationFailed::CONFIGURATION:
@@ -160,18 +211,8 @@ final class Messages {
 			case PaymentCreationFailed::BELOW_MINIMUM:
 				// The minimum Liddie stated in the order currency (coded refusal), else the USD
 				// list figure for a USD order; a code-less refusal of a total that is only possibly
-				// below (a EUR total inside the exchange-rate band) says "may be below".
-				$figure = self::minimum_figure( $failure, $order_currency );
-				if ( ! $failure->minimumCertain ) {
-					return null !== $figure && 'USD' === $figure[1]
-						? sprintf(
-							/* translators: %s: the minimum amount in US dollars, for example 25.00 */
-							__( 'This amount may be below the minimum for the selected payment method (%s USD). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
-							$figure[0]
-						)
-						: __( 'This amount may be below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
-				}
-				return self::below_minimum( $figure );
+				// below (a EUR total inside the exchange-rate band) says "may be below", without a figure.
+				return self::below_minimum( $ticker, $failure->minimumCertain, $failure->minimumCertain ? self::minimum_figure( $failure, $order_currency ) : null );
 			case PaymentCreationFailed::ORDER_CHANGED:
 				return __( 'Your order changed after the payment started. Please contact the store.', 'liddie-for-woocommerce' );
 			case PaymentCreationFailed::TEMPORARY:

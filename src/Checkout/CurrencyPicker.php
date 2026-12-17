@@ -100,29 +100,42 @@ final class CurrencyPicker {
 	/**
 	 * The choices for the blocks script: plain data, the thresholds (the core's threshold(), in
 	 * the currency of choices()) in minor units, so the script only compares integers with the
-	 * cart total it reads itself (it does no other arithmetic).
+	 * cart total it reads itself (it does no other arithmetic), and the core's assessment of the
+	 * total of this render ('assessed'). The thresholds alone do not know a total Liddie
+	 * refused (the core's refusal record), so the script applies the assessment to that same
+	 * total, and its "below" to any smaller one: a coin Liddie refused is disabled exactly as
+	 * in the classic checkout. Liddie's answer to the payment request stays the final word.
 	 *
-	 * @return list<array{ticker: string, label: string, icon: string, minimum: array{amount: string|null, currency: string, decimals: int, belowUnits: int|null, hintUnits: int|null}}>
+	 * @return list<array{ticker: string, label: string, icon: string, minimum: array{amount: string|null, currency: string, decimals: int, belowUnits: int|null, hintUnits: int|null}, assessed: array{totalUnits: int|null, status: string, disabled: bool, amount: string|null}}>
 	 */
 	public static function script_choices(): array {
 		$choices = self::choices();
 		if ( array() === $choices ) {
 			return array();
 		}
+		$total   = self::current_total()[0];
 		$service = Minimums::service();
 		$out     = array();
 		foreach ( $choices as $choice ) {
 			$threshold = $service->threshold( $choice['ticker'], $choice['currency'] );
+			$hint      = $choice['hint'];
 			$out[]     = array(
-				'ticker'  => $choice['ticker'],
-				'label'   => $choice['label'],
-				'icon'    => $choice['icon'],
-				'minimum' => array(
+				'ticker'   => $choice['ticker'],
+				'label'    => $choice['label'],
+				'icon'     => $choice['icon'],
+				'minimum'  => array(
 					'amount'     => $threshold->amount,
 					'currency'   => $threshold->currency,
 					'decimals'   => $threshold->decimals,
 					'belowUnits' => $threshold->belowUnits,
 					'hintUnits'  => $threshold->hintUnits,
+				),
+				'assessed' => array(
+					// Rounded down like the script's own cart total, in the threshold's decimals.
+					'totalUnits' => Minimums::UNKNOWN_TOTAL === $total ? null : Decimal::toUnits( $total, $threshold->decimals, false ),
+					'status'     => $hint->status,
+					'disabled'   => $hint->isDisabled(),
+					'amount'     => $hint->amount,
 				),
 			);
 		}
@@ -162,11 +175,12 @@ final class CurrencyPicker {
 		if ( $order_id > 0 ) {
 			$order = wc_get_order( $order_id );
 			if ( $order instanceof \WC_Order ) {
-				return array( Minimums::exact_total( $order->get_total( 'edit' ) ), $order->get_currency() );
+				return array( Minimums::exact_total( $order->get_total( 'edit' ), $order->get_currency() ), $order->get_currency() );
 			}
 		}
-		$cart = function_exists( 'WC' ) ? WC()->cart : null;
-		return array( $cart instanceof \WC_Cart ? Minimums::exact_total( $cart->get_total( 'edit' ) ) : Minimums::UNKNOWN_TOTAL, get_woocommerce_currency() );
+		$cart     = function_exists( 'WC' ) ? WC()->cart : null;
+		$currency = get_woocommerce_currency();
+		return array( $cart instanceof \WC_Cart ? Minimums::exact_total( $cart->get_total( 'edit' ), $currency ) : Minimums::UNKNOWN_TOTAL, $currency );
 	}
 
 	/**
@@ -229,6 +243,9 @@ final class CurrencyPicker {
 			}
 		}
 		echo '<p class="liddie-checkout__note">' . esc_html__( 'You will complete the payment on a secure Liddie payment page. Your order is confirmed once the payment is received.', 'liddie-for-woocommerce' ) . '</p>';
+		if ( GatewayOptions::is_sandbox() ) {
+			echo '<p class="liddie-checkout__test-mode">' . esc_html( Messages::test_mode_notice() ) . '</p>';
+		}
 		echo '</div>';
 	}
 
@@ -275,21 +292,24 @@ final class CurrencyPicker {
 
 	/**
 	 * The notice when no accepted coin can take the total: names the lowest minimum when every
-	 * coin has a figure in the choices' currency (the payer's one below-minimum sentence).
+	 * coin has a figure in the choices' currency (the payer's one below-minimum sentence). With
+	 * one accepted coin it is that coin's sentence ("for the selected payment method"); with
+	 * several, none can be selected, so it is the "to pay with crypto" sentence.
 	 *
 	 * @param list<array{ticker: string, label: string, icon: string, currency: string, hint: MinimumHint}> $choices Choices.
 	 */
 	private static function all_below_text( array $choices ): string {
+		$ticker = 1 === count( $choices ) ? $choices[0]['ticker'] : null;
 		$lowest = null;
 		foreach ( $choices as $choice ) {
 			$hint = $choice['hint'];
 			if ( null === $hint->amount || ! Decimal::isPlainDecimal( $hint->amount ) ) {
-				return Messages::below_minimum( null );
+				return Messages::below_minimum( $ticker );
 			}
 			if ( null === $lowest || Decimal::compare( $hint->amount, $lowest[0] ) < 0 ) {
 				$lowest = array( $hint->amount, $hint->currency );
 			}
 		}
-		return Messages::below_minimum( $lowest );
+		return Messages::below_minimum( $ticker, true, $lowest );
 	}
 }

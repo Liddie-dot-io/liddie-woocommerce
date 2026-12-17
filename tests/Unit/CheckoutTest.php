@@ -198,6 +198,63 @@ final class CheckoutTest extends TestCase {
 		self::assertStringNotContainsString( '23.00 EUR', $html );
 	}
 
+	public function test_the_classic_checkout_shows_the_test_mode_notice_only_in_the_sandbox(): void {
+		self::accept( 'LTC', 'BTC' );
+		self::publish_sandbox();
+		Wp::$cart_total = 40.0;
+
+		foreach ( array( 'sandbox' => true, 'staging' => true, 'production' => false ) as $environment => $shown ) {
+			Wp::$options[ GatewayOptions::OPTION ]['environment'] = $environment;
+			ob_start();
+			CurrencyPicker::render_classic( '' );
+			$html = (string) ob_get_clean();
+			self::assertSame( $shown, str_contains( $html, '<p class="liddie-checkout__test-mode">' . Terms::TEST_MODE_NOTICE . '</p>' ), $environment );
+		}
+	}
+
+	public function test_several_coins_all_below_say_to_pay_with_crypto_and_one_coin_names_the_selected_method(): void {
+		self::accept( 'LTC', 'BTC' );
+		Wp::$options['woocommerce_currency'] = 'USD';
+		self::publish_sandbox();
+		Wp::$cart_total = 3.0;
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_ANY_COIN_WITH_FIGURE, '5.00', 'USD' ), CurrencyPicker::nothing_payable_message() );
+
+		self::accept( 'BTC' );
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '25.00', 'USD' ), CurrencyPicker::nothing_payable_message() );
+	}
+
+	public function test_a_usd_store_keeps_the_usd_figure_liddie_stated_over_a_lagging_list(): void {
+		// Core 5ccd305: the cached list (20 USD) was read before Liddie refused 24 USD against a
+		// 25 USD minimum. The refusal is the final word: the coin stays disabled at 24 USD, with
+		// the figure Liddie stated, instead of being re-enabled by the older list.
+		self::accept( 'LTC', 'BTC' );
+		Wp::$options['woocommerce_currency'] = 'USD';
+		self::publish( array( 'BTC' => 20, 'LTC' => 5 ) );
+		self::assertFalse( self::hint_for( 'BTC', '24.00' )->isDisabled(), 'the lagging list proves 24 USD enough' );
+
+		$refusal = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '25', true, '25', 'USD' );
+		self::assertTrue( Minimums::remember_refusal( $refusal, 'BTC', 'USD', '24.00' ) );
+
+		$btc = self::hint_for( 'BTC', '24.00' );
+		self::assertTrue( $btc->isDisabled() );
+		self::assertSame( 'Minimum 25.00 USD', CurrencyPicker::hint_text( $btc ) );
+		self::assertFalse( self::hint_for( 'BTC', '25.00' )->isDisabled(), 'the stated figure is met' );
+	}
+
+	public function test_a_eur_figure_without_its_usd_minimum_keeps_only_the_refused_total(): void {
+		// Core 5ccd305: a stated EUR figure with no USD anchor is not kept as a figure (it could
+		// never be told out of date); the certain refusal still marks the refused total.
+		self::accept( 'LTC', 'BTC' );
+		self::publish_sandbox();
+		$refusal = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, true, '23', 'EUR' );
+		self::assertTrue( Minimums::remember_refusal( $refusal, 'BTC', 'EUR', '22.00' ) );
+
+		$btc = self::hint_for( 'BTC', '22.00' );
+		self::assertTrue( $btc->isDisabled() );
+		self::assertSame( 'Unavailable', CurrencyPicker::hint_text( $btc ), 'no figure without its anchor' );
+		self::assertFalse( self::hint_for( 'BTC', '22.50' )->isDisabled(), 'a larger total: Liddie answers' );
+	}
+
 	public function test_a_minimum_liddie_stated_in_eur_is_exact(): void {
 		self::accept( 'LTC', 'BTC' );
 		self::publish_sandbox();
@@ -288,8 +345,12 @@ final class CheckoutTest extends TestCase {
 		yield 'string' => array( '22.00', '22' );
 		yield 'string with cents' => array( ' 22.50 ', '22.5' );
 		yield 'float' => array( 22.5, '22.5' );
-		yield 'float sum' => array( 0.1 + 0.2, '0.30000000000000004' );
-		yield 'tiny float' => array( 1.5E-7, '0.00000015' );
+		yield 'float sum' => array( 0.1 + 0.2, '0.3' );
+		yield 'float sum one ulp under a whole' => array( 22.999999999999996, '23' );
+		yield 'float sum one ulp over' => array( 23.000000000000004, '23' );
+		yield 'float cents' => array( 0.07 + 22.92, '22.99' );
+		yield 'tiny float' => array( 1.5E-7, '0' );
+		yield 'string keeps every decimal' => array( '22.999999999999996', '22.999999999999996' );
 		yield 'int' => array( 40, '40' );
 		yield 'negative' => array( -1.0, Minimums::UNKNOWN_TOTAL );
 		yield 'exponent string' => array( '1e3', Minimums::UNKNOWN_TOTAL );
@@ -303,7 +364,33 @@ final class CheckoutTest extends TestCase {
 
 	#[DataProvider( 'raw_totals' )]
 	public function test_a_total_is_read_exactly_or_not_at_all( mixed $raw, string $expected ): void {
-		self::assertSame( $expected, Minimums::exact_total( $raw ) );
+		self::assertSame( $expected, Minimums::exact_total( $raw, 'EUR' ) );
+	}
+
+	public function test_a_float_total_is_rounded_to_the_store_price_decimals_never_below_the_currency_minor_units(): void {
+		// The float WooCommerce returns for 23.00 after a sum: read as 22.99 it was one cent
+		// low and disabled a coin whose minimum the total meets.
+		self::assertSame( 2299, \LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\Decimal::toUnits( '22.999999999999996', 2, false ), 'the bug: the raw float truncates to 22.99' );
+		self::assertSame( '23', Minimums::exact_total( 22.999999999999996, 'EUR' ) );
+		Wp::$options['woocommerce_price_num_decimals'] = 3;
+		self::assertSame( '22.995', Minimums::exact_total( 22.995, 'EUR' ), 'a store with three price decimals keeps the third' );
+		self::assertSame( 3, Minimums::total_decimals( 'EUR' ) );
+		Wp::$options['woocommerce_price_num_decimals'] = 0;
+		self::assertSame( '22.5', Minimums::exact_total( 22.5, 'EUR' ), 'never fewer decimals than the currency has (EUR: 2)' );
+		Wp::$options['woocommerce_price_num_decimals'] = 40;
+		self::assertSame( 8, Minimums::total_decimals( 'EUR' ), 'an absurd setting is capped' );
+	}
+
+	public function test_a_float_cart_total_one_ulp_under_the_minimum_keeps_the_coin_selectable(): void {
+		self::accept( 'LTC', 'BTC' );
+		Wp::$options['woocommerce_currency'] = 'USD';
+		self::publish_sandbox();
+		Wp::$cart_total = 22.999999999999996 + 2.0; // 25 USD as WooCommerce's float sum returns it.
+
+		self::assertSame( '25', CurrencyPicker::current_total()[0] );
+		foreach ( CurrencyPicker::choices() as $choice ) {
+			self::assertFalse( $choice['hint']->isDisabled(), $choice['ticker'] . ' meets its 25 USD minimum' );
+		}
 	}
 
 	public function test_an_unreadable_cart_total_disables_no_coin(): void {
@@ -340,6 +427,31 @@ final class CheckoutTest extends TestCase {
 			),
 			$choices[1]['minimum']
 		);
+		self::assertNull( $choices[1]['assessed']['totalUnits'], 'no cart: no total assessed' );
+		self::assertFalse( $choices[1]['assessed']['disabled'] );
+	}
+
+	public function test_the_blocks_script_gets_the_core_assessment_of_a_refused_total(): void {
+		// Liddie refused 22.00 EUR in BTC without a figure: the thresholds alone (belowUnits 1563)
+		// keep BTC selectable at 22.00 EUR, the classic checkout disables it.
+		self::accept( 'LTC', 'BTC' );
+		self::publish_sandbox();
+		Minimums::remember_refusal( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, true ), 'BTC', 'EUR', '22.00' );
+		Wp::$cart_total = 22.0;
+
+		$choices = CurrencyPicker::script_choices();
+		self::assertSame( 'BTC', $choices[1]['ticker'] );
+		self::assertSame( 1563, $choices[1]['minimum']['belowUnits'], 'the thresholds do not know the refused total' );
+		self::assertSame(
+			array(
+				'totalUnits' => 2200,
+				'status'     => 'below',
+				'disabled'   => true,
+				'amount'     => null,
+			),
+			$choices[1]['assessed']
+		);
+		self::assertSame( array( 'totalUnits' => 2200, 'status' => 'met', 'disabled' => false, 'amount' => null ), $choices[0]['assessed'] );
 	}
 
 	public function test_return_page_tells_awaiting_partial_and_confirming_apart(): void {
@@ -356,17 +468,31 @@ final class CheckoutTest extends TestCase {
 	}
 
 	public function test_return_page_names_what_is_still_due_on_a_partial_payment(): void {
-		self::assertSame(
-			CustomerMessages::STATUS_PARTIALLY_PAID . ' Received: 0.28767097 of 0.57534194 USDT. Remaining: 0.28767097 USDT.',
-			ReturnPage::partial_text(
-				array(
-					'received' => '0.28767097',
-					'invoiced' => '0.57534194',
-					'due'      => '0.28767097',
-					'unit'     => 'USDT_POLYGON',
-				)
+		$figures = ReturnPage::partial_figures(
+			array(
+				'received' => '0.28767097',
+				'invoiced' => '0.57534194',
+				'due'      => '0.28767100',
+				'unit'     => 'USDT_POLYGON',
 			)
 		);
+		self::assertSame( array( array( 'Received', '0.28767097 USDT' ), array( 'Remaining', '0.28767100 USDT' ) ), $figures );
+
+		$html = ReturnPage::render( CustomerMessages::STATUS_PARTIALLY_PAID, $figures, 'http://127.0.0.1/checkout/order-pay/9/?pay_for_order=true&key=wc_order_x', 'Return to the payment page' );
+		self::assertStringStartsWith( '<span class="liddie-return"><span class="liddie-return__message">' . CustomerMessages::STATUS_PARTIALLY_PAID . '</span>', $html );
+		self::assertStringContainsString( "<span class=\"liddie-return__label\">Received</span><span class=\"liddie-return__value\">0.28767097\u{00A0}USDT</span>", $html );
+		self::assertStringContainsString( "<span class=\"liddie-return__label\">Remaining</span><span class=\"liddie-return__value\">0.28767100\u{00A0}USDT</span>", $html );
+		self::assertStringContainsString( '<a class="button wp-element-button liddie-return__pay" href="http://127.0.0.1/checkout/order-pay/9/', $html );
+		self::assertStringNotContainsString( '<p', $html, 'WooCommerce prints it inside a paragraph' );
+		self::assertStringNotContainsString( '<div', $html );
+		self::assertStringNotContainsString( '<dl', $html );
+	}
+
+	public function test_return_page_markup_escapes_and_drops_an_empty_action(): void {
+		$html = ReturnPage::render( '<b>x</b>', array( array( 'Received', '<i>1</i> LTC' ) ), '', 'Pay' );
+		self::assertStringNotContainsString( '<b>', $html );
+		self::assertStringNotContainsString( '<i>', $html );
+		self::assertStringNotContainsString( '<a ', $html );
 	}
 
 	public function test_order_panel_links_the_payment_and_converts_shares_to_the_order_currency(): void {

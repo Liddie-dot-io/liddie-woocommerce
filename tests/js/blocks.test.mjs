@@ -208,3 +208,71 @@ test( 'totalUnits: the cart total is shifted to the minimum decimals, rounding d
 	assert.equal( tiles( settings, 2299, { code: 'EUR', minorUnit: 2 } ).BTC.disabled, true );
 	assert.equal( tiles( settings, 2300, { code: 'EUR', minorUnit: 2 } ).BTC.disabled, false );
 } );
+
+test( 'assessed: a total Liddie refused is disabled like the classic checkout, and so is any smaller total', () => {
+	// Thresholds alone keep BTC selectable at 22.00 EUR (belowUnits 1563); the core assessed
+	// that total as below because Liddie refused it, without a figure.
+	const btc = custom( 'BTC', { amount: null, belowUnits: 1563, hintUnits: null } );
+	btc.assessed = { totalUnits: 2200, status: 'below', disabled: true, amount: null };
+	const settings = { currencies: [ btc, custom( 'LTC', { amount: '4.60', belowUnits: 460, hintUnits: 460 } ) ] };
+
+	assert.deepEqual( tiles( settings, 2200 ).BTC, { disabled: true, hint: 'Unavailable' }, 'the refused total' );
+	assert.deepEqual( tiles( settings, 2150 ).BTC, { disabled: true, hint: 'Unavailable' }, 'a smaller total is below too' );
+	assert.deepEqual( tiles( settings, 2201 ).BTC, { disabled: false, hint: null }, 'a larger total: the thresholds decide, Liddie answers' );
+	assert.deepEqual( tiles( settings, 2200 ).LTC, { disabled: false, hint: null }, 'only that coin' );
+} );
+
+test( 'assessed: a stated figure of the assessed total is named', () => {
+	const btc = custom( 'BTC', { amount: null, belowUnits: 1563, hintUnits: null } );
+	btc.assessed = { totalUnits: 2200, status: 'below', disabled: true, amount: '23.00' };
+	assert.deepEqual( tiles( { currencies: [ btc, custom( 'LTC', { amount: '4.60', belowUnits: 460, hintUnits: 460 } ) ] }, 2200 ).BTC, { disabled: true, hint: 'Minimum 23.00\u00A0EUR' } );
+} );
+
+test( 'assessed: a met assessment only counts for its own total', () => {
+	const btc = custom( 'BTC', { amount: '23.00', belowUnits: 2300, hintUnits: 2300 } );
+	btc.assessed = { totalUnits: 2400, status: 'met', disabled: false, amount: null };
+	const settings = { currencies: [ btc, custom( 'LTC', { amount: '4.60', belowUnits: 460, hintUnits: 460 } ) ] };
+	assert.deepEqual( tiles( settings, 2400 ).BTC, { disabled: false, hint: null } );
+	assert.deepEqual( tiles( settings, 2000 ).BTC, { disabled: true, hint: 'Minimum 23.00\u00A0EUR' }, 'a smaller total falls back to the thresholds' );
+} );
+
+test( 'assessed: a malformed or contradictory assessment is ignored', () => {
+	const shapes = [
+		{ totalUnits: '2200', status: 'below', disabled: true, amount: null },
+		{ totalUnits: 22.5, status: 'below', disabled: true, amount: null },
+		{ totalUnits: 2200, status: 'below', disabled: 'yes', amount: null },
+		{ totalUnits: 2200, status: 'met', disabled: true, amount: null },
+		{ totalUnits: 2200, status: '<script>', disabled: true, amount: null },
+		'below',
+		null,
+	];
+	for ( const assessed of shapes ) {
+		const btc = custom( 'BTC', { amount: '23.00', belowUnits: 1563, hintUnits: 2346 } );
+		btc.assessed = assessed;
+		const settings = { currencies: [ btc, custom( 'LTC', { amount: '4.60', belowUnits: 460, hintUnits: 460 } ) ] };
+		assert.deepEqual( tiles( settings, 2200 ).BTC, { disabled: false, hint: 'Minimum 23.00\u00A0EUR' }, JSON.stringify( assessed ) );
+	}
+} );
+
+test( 'nothing payable: several coins say "to pay with crypto", one coin says "the selected payment method"', () => {
+	const several = render( { currencies: [ coin( 'LTC', 'LTC (Litecoin)', '4.60' ), coin( 'BTC', 'BTC (Bitcoin)', '23.00' ) ] }, 300 );
+	assert.ok( several.includes( 'This amount is below the minimum to pay with crypto (minimum 4.60\u00A0EUR). Choose another payment method or add items to your order.' ), several.join( ' | ' ) );
+
+	const one = render( { currencies: [ coin( 'BTC', 'BTC (Bitcoin)', '23.00' ) ] }, 300 );
+	assert.ok( one.includes( 'This amount is below the minimum for the selected payment method (minimum 23.00\u00A0EUR). Choose another payment method or add items to your order.' ), one.join( ' | ' ) );
+
+	const refused = custom( 'BTC', { amount: null, belowUnits: null, hintUnits: null } );
+	refused.assessed = { totalUnits: 2200, status: 'below', disabled: true, amount: null };
+	const unknown = render( { currencies: [ refused, { ...refused, ticker: 'LTC', label: 'LTC' } ] }, 2200 );
+	assert.ok( unknown.includes( 'This amount is below the minimum to pay with crypto. Choose another payment method or add items to your order.' ), unknown.join( ' | ' ) );
+} );
+
+test( 'the test-mode notice shows only while the sandbox is active', () => {
+	const settings = { currencies: [ coin( 'LTC', 'LTC (Litecoin)', '4.60' ), coin( 'BTC', 'BTC (Bitcoin)', '23.00' ) ] };
+	assert.ok( render( { ...settings, testMode: true }, 5000 ).includes( 'Test mode: no real money is moved.' ) );
+	assert.ok( ! render( { ...settings, testMode: false }, 5000 ).includes( 'Test mode: no real money is moved.' ) );
+	assert.ok( ! render( { ...settings, testMode: 'yes' }, 5000 ).includes( 'Test mode: no real money is moved.' ), 'only a real boolean' );
+	assert.ok( ! render( settings, 5000 ).includes( 'Test mode: no real money is moved.' ) );
+	const notice = find( tree( { ...settings, testMode: true }, 5000 ), 'p' ).find( ( p ) => p.props.className === 'liddie-checkout__test-mode' );
+	assert.ok( notice, 'styled as the small test-mode notice' );
+} );

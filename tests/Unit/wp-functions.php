@@ -94,3 +94,8 @@ function get_woocommerce_currency(): string {
 	return is_string( $currency ) ? $currency : 'EUR';
 }
 function plugins_url( string $path = '', string $plugin = '' ): string { return 'http://127.0.0.1/wp-content/plugins/liddie-for-woocommerce/' . ltrim( $path, '/' ); }
+function wc_get_price_decimals(): int {
+	$decimals = Wp::$options['woocommerce_price_num_decimals'] ?? 2;
+	return is_int( $decimals ) ? $decimals : 2;
+}
+function wc_get_checkout_url(): string { return 'http://127.0.0.1/checkout/'; }

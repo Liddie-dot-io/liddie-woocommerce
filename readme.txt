@@ -65,7 +65,7 @@ This plugin connects to the Liddie API to create and read payments. It is requir
 
 = Do I need a Liddie account? =
 
-Yes. Create a merchant account at https://liddie.io and an API key in the dashboard. Use a sandbox key (lid_test_) to test without real funds.
+Yes. Create a merchant account at https://liddie.io and an API key in the dashboard. Use a sandbox key (lid_test_) to test without real funds. While the sandbox environment is active, the checkout shows "Test mode: no real money is moved." under the payment method.
 
 = When is an order marked as paid? =
 
@@ -81,7 +81,7 @@ Refund it in the Liddie dashboard (the order panel links to the payment). A cryp
 
 = Why does the checkout say the amount is below the minimum? =
 
-Each coin has a minimum order, because network fees make very small payments uneconomic. The checkout shows each minimum in the order currency ("Minimum 23.00 EUR") and disables a coin whose minimum is above the order total. In a EUR store a coin may at first be marked "Unavailable" without a figure, until Liddie has stated the EUR minimum once. If the payer still reaches a refusal, the checkout explains that the total is below the minimum and asks for another coin or more items.
+Each coin has a minimum order, because network fees make very small payments uneconomic. The checkout shows each minimum in the order currency ("Minimum 23.00 EUR") and disables a coin whose minimum is above the order total. In a EUR store a coin may at first be marked "Unavailable" without a figure, until Liddie has stated the EUR minimum once. If the payer still reaches a refusal, the checkout explains that the total is below the minimum and asks for another coin or more items. The order's confirmation page then says the same and links back to the checkout.
 
 = The checkout says the payment method is not available. =
 

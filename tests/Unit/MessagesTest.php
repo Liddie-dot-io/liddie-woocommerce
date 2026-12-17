@@ -13,6 +13,7 @@ use Liddie\WooCommerce\I18n\Messages;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Environment;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\CustomerMessages;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\PayerContext;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ConnectionStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ConnectionTester;
@@ -30,20 +31,47 @@ final class MessagesTest extends TestCase {
 	}
 
 	#[DataProvider( 'reasons' )]
-	public function test_creation_failure_text_matches_the_core( string $reason ): void {
+	public function test_creation_failure_text_matches_the_core_with_and_without_a_coin( string $reason ): void {
 		$failure = new PaymentCreationFailed( $reason, 'internal detail that must never reach the payer' );
-		self::assertSame( CustomerMessages::forCreationFailure( $failure ), Messages::for_creation_failure( $failure ) );
+		self::assertSame( CustomerMessages::forRefusal( $failure, PayerContext::Order, 'LTC' ), Messages::for_creation_failure( $failure, 'LTC' ) );
+		self::assertSame( CustomerMessages::forRefusal( $failure, PayerContext::Order, null ), Messages::for_creation_failure( $failure, null ) );
+	}
+
+	public function test_a_payer_who_picks_the_coin_on_liddie_reads_to_pay_with_crypto(): void {
+		$failure = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '5', true, '4.6', 'EUR' );
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_ANY_COIN_WITH_FIGURE, '4.60', 'EUR' ), Messages::for_creation_failure( $failure, null, 'EUR' ) );
+		self::assertStringNotContainsString( 'selected payment method', Messages::for_creation_failure( $failure, null, 'EUR' ) );
+		$uncertain = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '25', false );
+		self::assertSame( CustomerMessages::POSSIBLY_BELOW_MINIMUM_ANY_COIN, Messages::for_creation_failure( $uncertain, null, 'USD' ) );
+	}
+
+	/** @return iterable<string, array{string|null, bool, bool}> */
+	public static function below_minimum_variants(): iterable {
+		foreach ( array( 'BTC', null ) as $ticker ) {
+			foreach ( array( true, false ) as $certain ) {
+				foreach ( array( true, false ) as $with_figure ) {
+					yield ( $ticker ?? 'any coin' ) . ( $certain ? ' certain' : ' possibly' ) . ( $with_figure ? ' with figure' : '' ) => array( $ticker, $certain, $with_figure );
+				}
+			}
+		}
+	}
+
+	#[DataProvider( 'below_minimum_variants' )]
+	public function test_every_below_minimum_sentence_is_the_core_sentence( ?string $ticker, bool $certain, bool $with_figure ): void {
+		$expected = CustomerMessages::belowMinimum( $ticker, $certain, $with_figure, PayerContext::Order );
+		$expected = $certain && $with_figure ? sprintf( $expected, '23.00', 'EUR' ) : $expected;
+		self::assertSame( $expected, Messages::below_minimum( $ticker, $certain, $with_figure ? array( '23.00', 'EUR' ) : null ) );
 	}
 
 	public function test_below_minimum_names_the_minimum_for_a_usd_order(): void {
 		$failure = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '24.5' );
-		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '24.50', 'USD' ), Messages::for_creation_failure( $failure, 'USD' ) );
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '24.50', 'USD' ), Messages::for_creation_failure( $failure, 'BTC', 'USD' ) );
 	}
 
 	public function test_below_minimum_names_the_eur_minimum_liddie_stated(): void {
 		// The sandbox answer for 4.50 EUR in Litecoin: minimumAmount 4.6 EUR, minimumUsd 5.
 		$failure = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '5', true, '4.6', 'EUR' );
-		$text    = Messages::for_creation_failure( $failure, 'EUR' );
+		$text    = Messages::for_creation_failure( $failure, 'LTC', 'EUR' );
 		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '4.60', 'EUR' ), $text );
 		self::assertStringContainsString( '(minimum 4.60 EUR)', $text );
 		self::assertStringNotContainsString( 'USD', $text );
@@ -51,32 +79,34 @@ final class MessagesTest extends TestCase {
 
 	public function test_below_minimum_never_names_a_usd_figure_on_a_eur_order(): void {
 		$failure = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '25' );
-		self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $failure, 'EUR' ) );
+		self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $failure, 'BTC', 'EUR' ) );
 	}
 
-	public function test_a_possibly_below_minimum_refusal_says_may_be(): void {
+	public function test_a_possibly_below_minimum_refusal_says_may_be_and_never_quotes_a_figure(): void {
+		// Core 5ccd305: an uncertain refusal never quotes a figure, not even a USD one in a USD store.
 		$with    = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '25', false );
 		$without = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, false );
-		self::assertSame( sprintf( CustomerMessages::POSSIBLY_BELOW_MINIMUM_WITH_AMOUNT, '25.00' ), Messages::for_creation_failure( $with, 'USD' ) );
-		self::assertSame( CustomerMessages::POSSIBLY_BELOW_MINIMUM, Messages::for_creation_failure( $with, 'EUR' ) );
-		self::assertSame( CustomerMessages::POSSIBLY_BELOW_MINIMUM, Messages::for_creation_failure( $without ) );
+		self::assertSame( CustomerMessages::POSSIBLY_BELOW_MINIMUM, Messages::for_creation_failure( $with, 'BTC', 'USD' ) );
+		self::assertSame( CustomerMessages::POSSIBLY_BELOW_MINIMUM, Messages::for_creation_failure( $with, 'BTC', 'EUR' ) );
+		self::assertSame( CustomerMessages::POSSIBLY_BELOW_MINIMUM, Messages::for_creation_failure( $without, 'BTC' ) );
+		self::assertStringNotContainsString( 'USD', Messages::for_creation_failure( $with, 'BTC', 'USD' ) );
 	}
 
 	public function test_below_minimum_with_an_attacker_shaped_minimum_falls_back_to_the_plain_text(): void {
 		foreach ( array( '<script>', '1e9', '-5', '25,00', '', '12345678901' ) as $lie ) {
 			$failure = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, $lie );
-			self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $failure ), $lie );
+			self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $failure, 'BTC' ), $lie );
 			$stated = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, true, $lie, 'EUR' );
-			self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $stated, 'EUR' ), $lie );
+			self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $stated, 'BTC', 'EUR' ), $lie );
 		}
 		$odd_currency = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, true, '4.6', '<b>' );
-		self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $odd_currency ) );
+		self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $odd_currency, 'BTC' ) );
 	}
 
 	public function test_customer_messages_never_leak_the_exception_message(): void {
 		$failure = new PaymentCreationFailed( PaymentCreationFailed::TEMPORARY, 'HTTP 503 from upstream lid_test_secret' );
-		self::assertStringNotContainsString( 'lid_test', Messages::for_creation_failure( $failure ) );
-		self::assertStringNotContainsString( '503', Messages::for_creation_failure( $failure ) );
+		self::assertStringNotContainsString( 'lid_test', Messages::for_creation_failure( $failure, 'BTC' ) );
+		self::assertStringNotContainsString( '503', Messages::for_creation_failure( $failure, null ) );
 	}
 
 	public function test_status_text_matches_the_core(): void {
@@ -134,8 +164,18 @@ final class MessagesTest extends TestCase {
 		foreach ( CustomerStatus::cases() as $status ) {
 			self::assertSame( Terms::statusLabel( $status ), Messages::status_label( $status ), $status->name );
 		}
-		self::assertSame( Terms::shopperMessages()['belowMinimum'], Messages::below_minimum( null ) );
-		self::assertSame( sprintf( Terms::shopperMessages()['belowMinimumWithFigure'], '23.00', 'EUR' ), Messages::below_minimum( array( '23.00', 'EUR' ) ) );
+		self::assertSame( Terms::shopperMessages()['belowMinimum'], Messages::below_minimum( 'BTC' ) );
+		self::assertSame( sprintf( Terms::shopperMessages()['belowMinimumWithFigure'], '23.00', 'EUR' ), Messages::below_minimum( 'BTC', true, array( '23.00', 'EUR' ) ) );
+		self::assertSame( Terms::TEST_MODE_NOTICE, Messages::test_mode_notice() );
+		self::assertSame( CustomerMessages::TEST_MODE, Messages::test_mode_notice() );
+		self::assertSame( Terms::ACCEPTED_COINS, Messages::accepted_coins() );
+		self::assertSame(
+			array(
+				'sandbox'    => Terms::ENVIRONMENT_SANDBOX,
+				'production' => Terms::ENVIRONMENT_PRODUCTION,
+			),
+			Messages::environment_labels()
+		);
 	}
 
 	/**
@@ -199,6 +239,9 @@ final class MessagesTest extends TestCase {
 			'If you have not paid, return to the payment page',
 			'liddie-currency__network',
 			'assets/images/coins',
+			'Accepted currencies',
+			'With one currency',
+			'Each currency has a minimum',
 		);
 		foreach ( self::source_files() as $file ) {
 			$source = (string) file_get_contents( $file );
@@ -209,7 +252,7 @@ final class MessagesTest extends TestCase {
 	}
 
 	public function test_every_term_msgid_in_the_source_is_the_term_table_string(): void {
-		$terms = array( Terms::PAYMENT_METHOD_TITLE, Terms::CHOOSE_COIN, Terms::MINIMUM_LINE, Terms::COIN_UNAVAILABLE, CustomerMessages::BELOW_MINIMUM, CustomerMessages::BELOW_MINIMUM_WITH_FIGURE );
+		$terms = array( Terms::PAYMENT_METHOD_TITLE, Terms::CHOOSE_COIN, Terms::MINIMUM_LINE, Terms::COIN_UNAVAILABLE, Terms::TEST_MODE_NOTICE, CustomerMessages::BELOW_MINIMUM, CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, CustomerMessages::BELOW_MINIMUM_ANY_COIN, CustomerMessages::BELOW_MINIMUM_ANY_COIN_WITH_FIGURE );
 		$js    = (string) file_get_contents( dirname( __DIR__, 2 ) . '/assets/js/blocks.js' );
 		foreach ( $terms as $term ) {
 			self::assertStringContainsString( "__( '" . $term . "', 'liddie-for-woocommerce' )", $js, $term );

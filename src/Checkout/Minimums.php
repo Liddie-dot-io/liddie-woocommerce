@@ -14,6 +14,7 @@ use Liddie\WooCommerce\Http\WpTransport;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use LiddieWooCommerce\Vendor\Liddie\Http\Transport;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Environment;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreationFailed;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PublishedMinimums;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\Decimal;
@@ -64,18 +65,37 @@ final class Minimums {
 
 	/**
 	 * An order or cart total as the exact decimal the core compares, never through a float
-	 * format: a plain decimal string as it is (normalized), a number as the shortest decimal
-	 * that round-trips to it (the core's Decimal::fromJsonNumber()). Anything else (negative,
-	 * "1e3", "12,50", NaN, null, an array) is UNKNOWN_TOTAL, which never disables a coin.
+	 * format: a plain decimal string as it is (normalized, never rounded); a number rounded to
+	 * the decimals the store keeps prices in (wc_get_price_decimals(), the same precision the
+	 * total sent to Liddie has, OrderRepository::plain_total()), and at least the order
+	 * currency's ISO 4217 minor units, then written as its shortest decimal (the core's
+	 * Decimal::fromJsonNumber()). So a float sum such as 22.999999999999996 reads as 23, not as
+	 * 22.99 one cent low. Anything else (negative, "1e3", "12,50", NaN, null, an array) is
+	 * UNKNOWN_TOTAL, which never disables a coin.
 	 *
-	 * @param mixed $raw What WooCommerce returned (get_total( 'edit' ) is a string or a float).
+	 * @param mixed  $raw      What WooCommerce returned (get_total( 'edit' ) is a string or a float).
+	 * @param string $currency ISO currency of the total.
 	 */
-	public static function exact_total( mixed $raw ): string {
+	public static function exact_total( mixed $raw, string $currency ): string {
 		if ( is_string( $raw ) ) {
 			$text = trim( $raw );
 			return Decimal::isPlainDecimal( $text ) ? Decimal::normalize( $text ) : self::UNKNOWN_TOTAL;
 		}
+		if ( is_float( $raw ) && is_finite( $raw ) ) {
+			$raw = round( $raw, self::total_decimals( $currency ) );
+		}
 		return Decimal::fromJsonNumber( $raw ) ?? self::UNKNOWN_TOTAL;
+	}
+
+	/**
+	 * Decimals a float total is rounded to: the store's price decimals, at least the
+	 * currency's minor units, at most 8.
+	 *
+	 * @param string $currency ISO currency of the total.
+	 */
+	public static function total_decimals( string $currency ): int {
+		$store = function_exists( 'wc_get_price_decimals' ) ? (int) wc_get_price_decimals() : 0;
+		return max( 0, min( 8, max( $store, Terms::fiatDecimals( $currency ) ) ) );
 	}
 
 	/**
@@ -125,6 +145,6 @@ final class Minimums {
 	 * The configured environment.
 	 */
 	private static function environment(): Environment {
-		return 'production' === GatewayOptions::get( 'environment', 'sandbox' ) ? Environment::Production : Environment::Sandbox;
+		return GatewayOptions::is_sandbox() ? Environment::Sandbox : Environment::Production;
 	}
 }

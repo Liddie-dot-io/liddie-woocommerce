@@ -20,11 +20,11 @@ WooCommerce > Settings > Payments > Liddie:
 
 | Setting | What to enter |
 | --- | --- |
-| Environment | Sandbox to test (keys `lid_test_...`), Production for real payments (keys `lid_live_...`). Switching clears the stored key and secret. |
+| Environment | Sandbox (test payments), keys `lid_test_...`; Production (real payments), keys `lid_live_...`. Switching clears the stored key and secret. While the sandbox is active the checkout (classic and blocks) shows "Test mode: no real money is moved." under the payment method. |
 | API key | A key with the `payments:read` and `payments:create` permissions. Stored server-side in a non-autoloaded option, shown only masked, never logged. |
 | Webhook signing secret | The 64-character hexadecimal secret shown once when you create the webhook in the Liddie dashboard. |
 | Webhook URL | Read-only. Add it as the webhook endpoint in the Liddie dashboard. |
-| Accepted currencies | Empty: the payer chooses on the Liddie page. One: every payment uses it. Several: the payer picks one at checkout. |
+| Accepted coins | Empty: the payer chooses the coin on the Liddie page. One: every payment uses it. Several: the payer picks one at checkout. |
 | Payment lifetime | Minutes before an unpaid payment expires (1 to 2880); empty uses the Liddie default. |
 | Order reference prefix | Prefix of the `merchantOrderId` sent to Liddie (default `woo-`). |
 | Debug log | Detailed lines in WooCommerce > Status > Logs (source `liddie-for-woocommerce`). Secrets are always redacted. |
@@ -53,32 +53,46 @@ shows a notice.
   reads Liddie at most once every 10 seconds per order. An open tab therefore costs at most 40
   reads of the merchant's API budget. Polling while the payment is still awaited is deliberate
   (since 0.3.0): it reverses the earlier choice of sparing that budget, because the page tells
-  the payer it updates when the payment arrives. A partly paid order is not reloaded.
+  the payer it updates when the payment arrives. A partly paid order is not reloaded; its
+  page shows the sentence, the received and remaining amounts as a short list, and a
+  "Return to the payment page" button.
 - **Idempotent creation.** The idempotency key is derived from the store id, the order, the
   attempt, the total and the currency, so a double submit never creates a second payment.
 - **Minimums.** Each coin has a minimum order. The checkout reads the published list once
   (`GET /api/v1/min-orders`, no API key, through the core's `PublishedMinimums`, cached in
   WordPress transients and refreshed by the scheduled check) and disables a coin whose minimum
   is certainly above the order total before the payer clicks, with the line "Minimum 23.00 EUR":
-  - in a USD store the published minimum is exact;
-  - in a EUR store the plugin uses the EUR minimum Liddie stated in an earlier refusal, or an
-    estimate from the EUR/USD rate that refusal implied (with a 2% margin). Before Liddie has
-    stated one, a coin is disabled only when the total is certainly below the minimum at any
-    plausible rate, and is then marked "Unavailable" without a figure (never a USD amount).
+  - in a USD store the published minimum is exact, and a minimum Liddie stated in a refusal
+    counts too (a list read before the refusal no longer re-enables the refused total);
+  - in a EUR store the plugin uses the EUR minimum Liddie stated in an earlier refusal (kept only
+    with the refusal's own USD minimum), or an estimate from the EUR/USD rate that refusal
+    implied (with a 2% margin). Before Liddie has stated one, a coin is disabled only when the
+    total is certainly below the minimum at any plausible rate, and is then marked
+    "Unavailable" without a figure (never a USD amount).
 
   On the pay-for-order page the order's own total and currency are used (with a
   multi-currency plugin they may differ from the store currency); in the checkout, the cart
   total in the store currency. Totals are compared as exact decimals, and a total that cannot be
-  read disables nothing. When Liddie refuses a total as below the minimum without stating a
-  figure, the core marks that total (and any smaller one) for that coin for 30 minutes, so the
-  next attempt disables the coin before the click.
+  read disables nothing; a float total is first rounded to the store's price decimals (at least
+  the currency's minor units), so 22.999999999999996 counts as 23.00, not 22.99. A certain
+  below-minimum refusal from Liddie is the final word: the core marks that total (and any
+  smaller one) for that coin for 30 minutes, so the next attempt disables the coin before the
+  click. It yields only to a list fetched after it that shows a lower minimum or proves the
+  total, a later refusal with a lower minimum, or expiry. The Checkout block gets the core's
+  assessment of the cart total it rendered along with the thresholds, so a refused coin is
+  disabled there exactly as in the classic checkout (for that total and any smaller one).
 
   A list that cannot be read, is malformed or is absurd disables nothing. If Liddie still
   refuses a payment for the amount (`AMOUNT_BELOW_MINIMUM`, or a bare HTTP 400 that the
   published minimum corroborates), the payer sees "This amount is below the minimum for the
-  selected payment method (minimum 4.60 EUR)..." with the figure Liddie stated, and the
-  merchant gets an order note naming the coin and the minimum. When no coin can take the order,
-  the checkout says so with the lowest minimum.
+  selected payment method (minimum 4.60 EUR)..." with the figure Liddie stated ("...below the
+  minimum to pay with crypto..." when the payer picks the coin on Liddie; "may be below",
+  without a figure, when Liddie did not say so for certain), and the merchant gets an order
+  note naming the coin and the minimum. The refusal is also kept on the order
+  (`_liddie_refusal`), so the order's return page shows that sentence and a "Return to
+  checkout" button instead of "Payment not found". When no coin can take the order, the
+  checkout says so with the lowest minimum ("to pay with crypto" when several coins are
+  accepted).
 - **One wording.** Coin names ("USDT (Tron)"), the method title, the coin selector, the minimum
   line, the status words and the payer messages come from the core term table shared by every
   Liddie store plugin; coin icons ship in the core bundle (`lib/liddie-core/assets/coins`).

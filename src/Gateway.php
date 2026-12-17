@@ -16,6 +16,7 @@ use Liddie\WooCommerce\Checkout\Minimums;
 use Liddie\WooCommerce\I18n\Messages;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Settings\SettingsForm;
+use Liddie\WooCommerce\Store\RefusalRecord;
 use Liddie\WooCommerce\Webhook\WebhookController;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFailure;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFailureKind;
@@ -136,12 +137,13 @@ final class Gateway extends \WC_Payment_Gateway {
 			$urls   = new CheckoutUrls( $this->get_return_url( $order ), $order->get_checkout_payment_url() );
 			$result = CoreFactory::core( $choice )->paymentCreator()->start( (string) $order->get_id(), $urls );
 		} catch ( PaymentCreationFailed $e ) {
-			Minimums::remember_refusal( $e, $choice, $order->get_currency(), Minimums::exact_total( $order->get_total( 'edit' ) ) );
+			Minimums::remember_refusal( $e, $choice, $order->get_currency(), Minimums::exact_total( $order->get_total( 'edit' ), $order->get_currency() ) );
+			RefusalRecord::record( $order, $e, $choice );
 			$order->add_order_note( self::failure_note( $e, $choice, $order->get_currency() ) );
 			if ( self::is_display_currency_conflict( $e ) ) {
 				AdminNotices::flag_display_currency_conflict( $order->get_currency() );
 			}
-			wc_add_notice( Messages::for_creation_failure( $e, $order->get_currency() ), 'error' );
+			wc_add_notice( Messages::for_creation_failure( $e, $choice, $order->get_currency() ), 'error' );
 			return array( 'result' => 'failure' );
 		} catch ( \InvalidArgumentException $e ) {
 			CoreFactory::logger()->log( 'error', 'The store return URL is not a valid absolute URL', array( 'orderId' => (string) $order->get_id() ) );
@@ -150,6 +152,7 @@ final class Gateway extends \WC_Payment_Gateway {
 		}
 
 		AdminNotices::clear_display_currency_conflict();
+		RefusalRecord::clear( $order );
 		if ( $result->isRedirect() && null !== $result->checkoutUrl ) {
 			return array(
 				'result'   => 'success',

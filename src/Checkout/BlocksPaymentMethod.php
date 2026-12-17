@@ -76,6 +76,7 @@ final class BlocksPaymentMethod extends AbstractPaymentMethodType {
 			'currencies'    => CurrencyPicker::script_choices(),
 			'storeCurrency' => get_woocommerce_currency(),
 			'field'         => CurrencyPicker::FIELD,
+			'testMode'      => GatewayOptions::is_sandbox(),
 			'supports'      => array( 'products' ),
 		);
 	}

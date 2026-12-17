@@ -98,7 +98,15 @@ final class GatewayOptions {
 	}
 
 	/**
-	 * The Liddie currencies the payer may use, in the merchant's order. Empty means the
+	 * Whether the sandbox environment is active (test payments). Anything but the stored
+	 * value "production" is the sandbox: an unknown value is never production.
+	 */
+	public static function is_sandbox(): bool {
+		return 'production' !== self::get( 'environment', 'sandbox' );
+	}
+
+	/**
+	 * The Liddie coins the payer may use, in the merchant's order. Empty means the
 	 * payer chooses on the Liddie payment page.
 	 *
 	 * @return list<string>

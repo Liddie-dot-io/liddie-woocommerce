@@ -85,7 +85,7 @@ final class OrderPanel {
 		echo '<dl class="liddie-order-panel__list">';
 		self::row( __( 'Status', 'liddie-for-woocommerce' ), '' === $status ? __( 'Not read yet', 'liddie-for-woocommerce' ) : self::status_label( $status ) );
 		if ( '' !== $currency ) {
-			self::row( __( 'Currency', 'liddie-for-woocommerce' ), Currencies::label( $currency ) );
+			self::row( __( 'Coin', 'liddie-for-woocommerce' ), Currencies::label( $currency ) );
 		}
 		$order_total = OrderRepository::plain_total( $order );
 		$invoiced    = self::invoiced_fiat( $order );

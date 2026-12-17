@@ -88,10 +88,7 @@ final class SettingsForm {
 				'type'        => 'select',
 				'class'       => 'wc-enhanced-select',
 				'default'     => 'sandbox',
-				'options'     => array(
-					'sandbox'    => __( 'Sandbox (test payments)', 'liddie-for-woocommerce' ),
-					'production' => __( 'Production (real payments)', 'liddie-for-woocommerce' ),
-				),
+				'options'     => Messages::environment_labels(),
 				'description' => __( 'Sandbox keys start with lid_test_, production keys with lid_live_. Switching the environment clears the stored key and secret.', 'liddie-for-woocommerce' ),
 			),
 			'api_key'          => array(
@@ -118,15 +115,15 @@ final class SettingsForm {
 				'type'  => 'title',
 			),
 			'currencies'       => array(
-				'title'             => __( 'Accepted currencies', 'liddie-for-woocommerce' ),
+				'title'             => Messages::accepted_coins(),
 				'type'              => 'multiselect',
 				'class'             => 'wc-enhanced-select',
-				'css'               => 'min-width: 400px;',
+				'css'               => 'width: 400px; max-width: 100%;',
 				'options'           => Currencies::options(),
 				'default'           => array(),
-				'description'       => __( 'Leave empty to let the payer choose on the Liddie payment page. With one currency every payment uses it; with several the payer picks one at checkout. Each currency has a minimum order set by Liddie.', 'liddie-for-woocommerce' ),
+				'description'       => __( 'Leave empty to let the payer choose the coin on the Liddie payment page. With one coin every payment uses it; with several the payer picks one at checkout. Each coin has a minimum order set by Liddie.', 'liddie-for-woocommerce' ),
 				'custom_attributes' => array(
-					'data-placeholder' => __( 'The payer chooses on the Liddie payment page', 'liddie-for-woocommerce' ),
+					'data-placeholder' => __( 'The payer chooses the coin on the Liddie payment page', 'liddie-for-woocommerce' ),
 				),
 			),
 			'expires_in'       => array(
@@ -167,16 +164,16 @@ final class SettingsForm {
 	 * The header above the settings table.
 	 */
 	public static function render_header(): void {
-		$environment = GatewayOptions::get( 'environment', 'sandbox' );
+		$environments = Messages::environment_labels();
 		echo '<div class="liddie-admin-header">';
 		echo '<img class="liddie-admin-header__logo" src="' . esc_url( Plugin::asset_url( 'assets/images/liddie-logo.svg' ) ) . '" alt="' . esc_attr__( 'Liddie', 'liddie-for-woocommerce' ) . '" width="132" height="31" />';
 		echo '<div class="liddie-admin-header__text"><p>' . esc_html__( 'Accept crypto payments. Every payment is read back from Liddie with your API key before an order is marked as paid; webhooks only tell the store when to look.', 'liddie-for-woocommerce' ) . '</p>';
 		echo '<p class="liddie-admin-header__links"><a href="' . esc_url( 'https://docs.liddie.io' ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Documentation', 'liddie-for-woocommerce' ) . '</a>';
 		echo '<a href="' . esc_url( admin_url( 'admin.php?page=wc-status&tab=logs&source=' . rawurlencode( 'liddie-for-woocommerce' ) ) ) . '">' . esc_html__( 'Logs', 'liddie-for-woocommerce' ) . '</a></p></div>';
-		if ( 'production' === $environment ) {
-			echo '<span class="liddie-badge liddie-badge--live">' . esc_html__( 'Production', 'liddie-for-woocommerce' ) . '</span>';
+		if ( GatewayOptions::is_sandbox() ) {
+			echo '<span class="liddie-badge liddie-badge--test">' . esc_html( $environments['sandbox'] ) . '</span>';
 		} else {
-			echo '<span class="liddie-badge liddie-badge--test">' . esc_html__( 'Sandbox', 'liddie-for-woocommerce' ) . '</span>';
+			echo '<span class="liddie-badge liddie-badge--live">' . esc_html( $environments['production'] ) . '</span>';
 		}
 		echo '</div>';
 	}

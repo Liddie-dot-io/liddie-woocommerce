@@ -13,6 +13,7 @@ use Liddie\WooCommerce\CoreFactory;
 use Liddie\WooCommerce\I18n\Messages;
 use Liddie\WooCommerce\Plugin;
 use Liddie\WooCommerce\Store\OrderRepository;
+use Liddie\WooCommerce\Store\RefusalRecord;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\Decimal;
@@ -74,6 +75,14 @@ final class ReturnPage {
 	private static array $pay_urls = array();
 
 	/**
+	 * For an order Liddie refused as below the minimum (no payment exists): the payer's
+	 * below-minimum sentence, by order id.
+	 *
+	 * @var array<int, string>
+	 */
+	private static array $refusals = array();
+
+	/**
 	 * For a partly paid order: what was received and what is still due, by order id.
 	 *
 	 * @var array<int, array{received: string, invoiced: string, due: string, unit: string}|null>
@@ -126,6 +135,13 @@ final class ReturnPage {
 			self::$remaining[ $order_id ] = self::remaining_text( $fresh );
 		} elseif ( in_array( $status, array( CustomerStatus::Expired, CustomerStatus::Cancelled ), true ) && $fresh->needs_payment() ) {
 			self::$pay_urls[ $order_id ] = $fresh->get_checkout_payment_url();
+		} elseif ( CustomerStatus::Unknown === $status && $fresh->needs_payment() ) {
+			// No payment exists because Liddie refused the total as below the minimum: say so
+			// (with the minimum when it was stated) instead of "Payment not found".
+			$refusal = RefusalRecord::message( $fresh );
+			if ( null !== $refusal ) {
+				self::$refusals[ $order_id ] = $refusal;
+			}
 		}
 	}
 
@@ -190,9 +206,11 @@ final class ReturnPage {
 	}
 
 	/**
-	 * Replaces the generic "order received" line with the Liddie status, with a link back to
-	 * the payment page whenever the payer can still pay (not paid yet, partly paid, expired or
-	 * cancelled payment on an order that still needs payment).
+	 * Replaces the generic "order received" line with the Liddie status: the sentence, for a
+	 * partly paid order the received and remaining amounts, and a button-styled link whenever
+	 * the payer can act (pay, return to the payment page, or return to the checkout after a
+	 * below-minimum refusal). Only spans and a link: WooCommerce prints it inside a paragraph
+	 * (classic template and the Order Confirmation block alike).
 	 *
 	 * @param string             $text  Default text.
 	 * @param \WC_Order|int|null $order Order.
@@ -204,20 +222,46 @@ final class ReturnPage {
 			return (string) $text;
 		}
 		$pay_url = self::$pay_urls[ $order_id ] ?? '';
+		$refusal = self::$refusals[ $order_id ] ?? null;
+		if ( CustomerStatus::Unknown === $status && null !== $refusal ) {
+			return self::render( $refusal, array(), wc_get_checkout_url(), __( 'Return to checkout', 'liddie-for-woocommerce' ) );
+		}
 		if ( CustomerStatus::Processing !== $status ) {
-			$link = '' === $pay_url ? '' : ' <a class="liddie-return__pay" href="' . esc_url( $pay_url ) . '">' . esc_html__( 'Pay for this order', 'liddie-for-woocommerce' ) . '</a>';
-			return esc_html( Messages::for_status( $status ) ) . $link;
+			return self::render( Messages::for_status( $status ), array(), $pay_url, __( 'Pay for this order', 'liddie-for-woocommerce' ) );
 		}
-		$stage = self::$stages[ $order_id ] ?? self::CHECKING;
-		$link  = '';
-		if ( in_array( $stage, array( self::AWAITING, self::PARTIAL ), true ) && '' !== $pay_url ) {
-			$link = ' <a class="liddie-return__pay" href="' . esc_url( $pay_url ) . '">' . esc_html__( 'Return to the payment page', 'liddie-for-woocommerce' ) . '</a>';
+		$stage  = self::$stages[ $order_id ] ?? self::CHECKING;
+		$action = in_array( $stage, array( self::AWAITING, self::PARTIAL ), true ) ? $pay_url : '';
+		$label  = __( 'Return to the payment page', 'liddie-for-woocommerce' );
+		if ( self::PARTIAL === $stage ) {
+			$remaining = self::$remaining[ $order_id ] ?? null;
+			return self::render( Messages::for_status( CustomerStatus::PartiallyPaid ), null === $remaining ? array() : self::partial_figures( $remaining ), $action, $label );
 		}
-		$remaining = self::$remaining[ $order_id ] ?? null;
-		if ( self::PARTIAL === $stage && null !== $remaining ) {
-			return esc_html( self::partial_text( $remaining ) ) . $link;
+		return self::render( self::processing_text( $stage, self::$reloading[ $order_id ] ?? self::should_refresh( $stage, self::refreshes_done( $order_id ) ) ), array(), $action, $label );
+	}
+
+	/**
+	 * The status markup: the sentence, the figures as label and value pairs, and the action as
+	 * a button-styled link (none when the URL is empty). Escaped here; every amount keeps its
+	 * coin next to it.
+	 *
+	 * @param string                            $message Sentence.
+	 * @param list<array{0: string, 1: string}> $figures Label and value pairs.
+	 * @param string                            $url     Action URL, '' for none.
+	 * @param string                            $label   Action label.
+	 */
+	public static function render( string $message, array $figures, string $url, string $label ): string {
+		$html = '<span class="liddie-return"><span class="liddie-return__message">' . esc_html( Messages::keep_figures_together( $message ) ) . '</span>';
+		if ( array() !== $figures ) {
+			$html .= '<span class="liddie-return__amounts">';
+			foreach ( $figures as [ $name, $value ] ) {
+				$html .= '<span class="liddie-return__label">' . esc_html( $name ) . '</span><span class="liddie-return__value">' . esc_html( Messages::keep_figures_together( $value ) ) . '</span>';
+			}
+			$html .= '</span>';
 		}
-		return esc_html( self::processing_text( $stage, self::$reloading[ $order_id ] ?? self::should_refresh( $stage, self::refreshes_done( $order_id ) ) ) ) . $link;
+		if ( '' !== $url ) {
+			$html .= '<span class="liddie-return__actions"><a class="button wp-element-button liddie-return__pay" href="' . esc_url( $url ) . '">' . esc_html( $label ) . '</a></span>';
+		}
+		return $html . '</span>';
 	}
 
 	/**
@@ -232,7 +276,7 @@ final class ReturnPage {
 			return $title;
 		}
 		$order_id = (int) array_key_first( self::$statuses );
-		return self::title_for( self::$statuses[ $order_id ], self::$stages[ $order_id ] ?? self::CHECKING ) ?? $title;
+		return self::heading_of( $order_id ) ?? $title;
 	}
 
 	/**
@@ -245,11 +289,24 @@ final class ReturnPage {
 	public static function block_title( $title, $order = null ): string {
 		$title    = is_string( $title ) ? $title : '';
 		$order_id = $order instanceof \WC_Order ? $order->get_id() : 0;
-		$status   = self::$statuses[ $order_id ] ?? null;
+		return self::heading_of( $order_id ) ?? $title;
+	}
+
+	/**
+	 * The heading of an order read in this request, or null to keep WooCommerce's. An order
+	 * Liddie refused as below the minimum is still awaiting payment, not "Payment not found".
+	 *
+	 * @param int $order_id Order id.
+	 */
+	private static function heading_of( int $order_id ): ?string {
+		$status = self::$statuses[ $order_id ] ?? null;
 		if ( null === $status ) {
-			return $title;
+			return null;
 		}
-		return self::title_for( $status, self::$stages[ $order_id ] ?? self::CHECKING ) ?? $title;
+		if ( CustomerStatus::Unknown === $status && isset( self::$refusals[ $order_id ] ) ) {
+			return Messages::status_label( CustomerStatus::AwaitingPayment );
+		}
+		return self::title_for( $status, self::$stages[ $order_id ] ?? self::CHECKING );
 	}
 
 	/**
@@ -297,19 +354,17 @@ final class ReturnPage {
 	}
 
 	/**
-	 * What the payer reads for a partly paid order: the one partly-paid sentence, then the
-	 * figures of the last Liddie read.
+	 * The figures of a partly paid order, from the last Liddie read: what was received and what
+	 * remains to be sent, each with its coin symbol.
 	 *
 	 * @param array{received: string, invoiced: string, due: string, unit: string} $remaining Amounts.
+	 * @return list<array{0: string, 1: string}>
 	 */
-	public static function partial_text( array $remaining ): string {
-		return Messages::for_status( CustomerStatus::PartiallyPaid ) . ' ' . sprintf(
-			/* translators: 1: amount received; 2: amount invoiced; 3: still due; 4: coin ticker, for example LTC */
-			__( 'Received: %1$s of %2$s %4$s. Remaining: %3$s %4$s.', 'liddie-for-woocommerce' ),
-			$remaining['received'],
-			$remaining['invoiced'],
-			$remaining['due'],
-			Terms::symbol( $remaining['unit'] )
+	public static function partial_figures( array $remaining ): array {
+		$symbol = Terms::symbol( $remaining['unit'] );
+		return array(
+			array( __( 'Received', 'liddie-for-woocommerce' ), $remaining['received'] . ' ' . $symbol ),
+			array( __( 'Remaining', 'liddie-for-woocommerce' ), $remaining['due'] . ' ' . $symbol ),
 		);
 	}
 

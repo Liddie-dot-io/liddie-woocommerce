@@ -8,6 +8,27 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ### Fixed
 
+- The Checkout block ignored a total Liddie had refused: it received only the core's thresholds,
+  which do not know the refusal record, so a coin the classic checkout disabled stayed
+  selectable there. Each coin now also carries the core's `assess()` of the rendered total
+  (`assessed`: total in minor units, status, disabled, figure); the script applies it to that
+  total and its "below" to any smaller one. The server-side check is unchanged.
+- `Minimums::exact_total()` read a float total such as 22.999999999999996 as 22.99 (one cent
+  low), which could disable a coin whose minimum the total meets. A float is now rounded to the
+  store's price decimals (at least the currency's minor units, at most 8) first; plain decimal
+  strings stay exact. The method takes the total's currency.
+- The return page of an order Liddie refused as below the minimum said "Payment not found /
+  We could not find a payment for this order". The refusal is now kept on the order
+  (`RefusalRecord`, meta `_liddie_refusal`: coin, certain, figure in the order currency) and the
+  page shows the below-minimum sentence (with the minimum when Liddie stated it), the heading
+  "Awaiting payment" and a "Return to checkout" button. A later payment or another failure
+  removes the record; a record that does not read back cleanly is ignored.
+- The partly paid return page was one long paragraph ("Received: X of Y LTC. Remaining: ...").
+  It now shows the sentence, a short Received / Remaining list and the action as a
+  button-styled link, in block and classic themes (spans only, since WooCommerce prints it
+  inside a paragraph). Every action link on the return page is button-styled.
+- The "Accepted coins" multiselect no longer forces a 400px minimum width on phones.
+
 - PHP 8.6 deprecation: the webhook controller declared a class constant called `NAMESPACE`,
   which PHP 8.6 deprecates. It is now `WebhookController::REST_NAMESPACE`; the webhook
   address (`/wp-json/liddie/v1/webhook`) is unchanged.
@@ -23,6 +44,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ### Changed
 
+- Bundled core at 5ccd305 (core 0.3.0 plus the Unreleased changes): one rule for published
+  minimums (a certain refusal is the final word; a USD store now uses the figure Liddie stated;
+  a figure is kept only with its USD anchor). Payer refusal texts follow
+  `CustomerMessages::forRefusal()` / `belowMinimum()` in the order context:
+  `Messages::for_creation_failure( $failure, $ticker, $currency )` and
+  `Messages::below_minimum( $ticker, $certain, $figure )`; a payer who picks the coin on
+  Liddie, and a checkout where none of several coins can take the total, read "below the
+  minimum to pay with crypto"; an uncertain refusal never quotes a figure (the
+  "may be below ... (25.00 USD)" variant is gone).
+- The checkout (classic and blocks) shows "Test mode: no real money is moved."
+  (`Terms::TEST_MODE_NOTICE`) while the sandbox environment is active.
+- Settings: "Accepted currencies" is "Accepted coins" (`Terms::ACCEPTED_COINS`) and its
+  description says coin for the crypto asset; the environment badge uses the same labels as
+  the select (`Terms::ENVIRONMENT_SANDBOX` / `ENVIRONMENT_PRODUCTION`). The order panel row
+  naming the coin says "Coin". Translation template regenerated.
 - "WC tested up to" is 11.4 (tested with WooCommerce 11.4.1).
 - Bundled core 0.3.0 at 91672d7. The checkout uses the core's `PublishedMinimums::assessAll()`,
   `assess()` and `rememberRefusal()` instead of its own copies (`Minimums::thresholds()`,

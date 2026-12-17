@@ -166,13 +166,13 @@ final class OrderFlowTest extends IntegrationCase {
 
 		self::assertFalse( ( new Gateway() )->validate_fields() );
 		$notice = (string) ( wc_get_notices( 'error' )[0]['notice'] ?? '' );
-		self::assertSame( CustomerMessages::BELOW_MINIMUM, $notice );
+		self::assertSame( CustomerMessages::BELOW_MINIMUM_ANY_COIN, $notice, 'several coins, none selectable: "to pay with crypto"' );
 		wc_clear_notices();
 
 		// Once Liddie stated a minimum in EUR, the lowest one is named.
 		self::assertTrue( Minimums::remember_refusal( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '5', true, '4.6', 'EUR' ), 'LTC', 'EUR', '4.50' ) );
 		self::assertSame( 'failure', ( new Gateway() )->process_payment( $order->get_id() )['result'] );
-		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '4.60', 'EUR' ), wc_get_notices( 'error' )[0]['notice'] ?? null, 'the lowest minimum of the accepted coins' );
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_ANY_COIN_WITH_FIGURE, '4.60', 'EUR' ), wc_get_notices( 'error' )[0]['notice'] ?? null, 'the lowest minimum of the accepted coins' );
 		self::assertSame( array(), array_values( array_filter( array_column( $this->api->requests, 'path' ), static fn ( string $p ): bool => '/api/v1/payments' === $p ) ) );
 		set_query_var( 'order-pay', '' );
 	}
