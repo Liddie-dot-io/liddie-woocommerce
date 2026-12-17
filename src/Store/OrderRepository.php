@@ -44,6 +44,9 @@ final class OrderRepository implements OrderStore {
 	public const META_AMOUNT       = '_liddie_amount';
 	public const META_AMOUNT_PAID  = '_liddie_amount_paid';
 	public const META_CURRENCY     = '_liddie_currency';
+	/** What Liddie invoiced in the order currency (amount and ISO code), from the last read. */
+	public const META_FIAT_AMOUNT   = '_liddie_fiat_amount';
+	public const META_FIAT_CURRENCY = '_liddie_fiat_currency';
 	/**
 	 * The payment whose payment_complete() went through. Written on the order itself, so it
 	 * survives an uninstall (which drops the paid-orders table) and a merchant moving the paid
@@ -447,8 +450,8 @@ final class OrderRepository implements OrderStore {
 	/**
 	 * Stores the Liddie status and amounts read back for an order's latest payment (display only).
 	 *
-	 * @param string                                                                         $payment_id Payment id read.
-	 * @param array{status: string, amount: ?string, amountPaid: ?string, currency: ?string} $fields Values read.
+	 * @param string                                                                                                                       $payment_id Payment id read.
+	 * @param array{status: string, amount: ?string, amountPaid: ?string, currency: ?string, fiatAmount?: ?string, fiatCurrency?: ?string} $fields     Values read.
 	 */
 	public function record_liddie_status( string $payment_id, array $fields ): void {
 		$ids   = wc_get_orders(
@@ -473,10 +476,12 @@ final class OrderRepository implements OrderStore {
 			return; // Only the latest attached payment describes the order.
 		}
 		$values  = array(
-			self::META_STATUS      => $fields['status'],
-			self::META_AMOUNT      => $fields['amount'] ?? '',
-			self::META_AMOUNT_PAID => $fields['amountPaid'] ?? '',
-			self::META_CURRENCY    => $fields['currency'] ?? '',
+			self::META_STATUS        => $fields['status'],
+			self::META_AMOUNT        => $fields['amount'] ?? '',
+			self::META_AMOUNT_PAID   => $fields['amountPaid'] ?? '',
+			self::META_CURRENCY      => $fields['currency'] ?? '',
+			self::META_FIAT_AMOUNT   => $fields['fiatAmount'] ?? '',
+			self::META_FIAT_CURRENCY => $fields['fiatCurrency'] ?? '',
 		);
 		$changed = false;
 		foreach ( $values as $key => $value ) {

@@ -21,9 +21,23 @@ final class PaymentStatusRecorderTest extends TestCase {
 		$body   = (string) json_encode( array( '_id' => self::ID, 'status' => 'PARTIALLY_PAID', 'amount' => 35.5, 'amountPaid' => 10, 'currency' => 'LTC' ) );
 		$parsed = PaymentStatusRecorder::parse( 'GET', self::URL, 200, $body );
 		self::assertSame(
-			array( 'paymentId' => self::ID, 'status' => 'PARTIALLY_PAID', 'amount' => '35.5', 'amountPaid' => '10', 'currency' => 'LTC' ),
+			array( 'paymentId' => self::ID, 'status' => 'PARTIALLY_PAID', 'amount' => '35.5', 'amountPaid' => '10', 'currency' => 'LTC', 'fiatAmount' => null, 'fiatCurrency' => null ),
 			$parsed
 		);
+	}
+
+	public function test_keeps_what_liddie_invoiced_in_fiat_and_drops_a_lying_currency(): void {
+		$body   = (string) json_encode( array( '_id' => self::ID, 'status' => 'FINISHED', 'fiatAmount' => 31, 'fiatCurrency' => 'eur' ) );
+		$parsed = PaymentStatusRecorder::parse( 'GET', self::URL, 200, $body );
+		self::assertNotNull( $parsed );
+		self::assertSame( '31', $parsed['fiatAmount'] );
+		self::assertSame( 'EUR', $parsed['fiatCurrency'] );
+
+		$body   = (string) json_encode( array( '_id' => self::ID, 'status' => 'FINISHED', 'fiatAmount' => 'NaN', 'fiatCurrency' => '<b>EU' ) );
+		$parsed = PaymentStatusRecorder::parse( 'GET', self::URL, 200, $body );
+		self::assertNotNull( $parsed );
+		self::assertNull( $parsed['fiatAmount'] );
+		self::assertNull( $parsed['fiatCurrency'] );
 	}
 
 	public function test_prefers_the_exact_string_twin_and_accepts_the_envelope(): void {

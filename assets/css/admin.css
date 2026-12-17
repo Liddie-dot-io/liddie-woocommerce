@@ -140,6 +140,17 @@
 	font-weight: 500;
 }
 
+.liddie-order-panel__list dd.liddie-order-panel__mismatch {
+	color: #b32d2e;
+}
+
+.liddie-order-panel__mismatch-note {
+	display: block;
+	margin-top: 2px;
+	font-weight: 400;
+	word-break: normal;
+}
+
 .liddie-order-panel__review {
 	margin: 0 0 10px;
 	padding: 8px 10px;

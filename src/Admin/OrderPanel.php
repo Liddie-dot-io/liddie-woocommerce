@@ -19,6 +19,7 @@ use Liddie\WooCommerce\Store\OrderRepository;
 use LiddieWooCommerce\Vendor\Liddie\LiddieClient;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PublishedMinimums;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\Decimal;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -88,17 +89,27 @@ final class OrderPanel {
 		if ( '' !== $currency ) {
 			self::row( __( 'Currency', 'liddie-for-woocommerce' ), Currencies::label( $currency ) );
 		}
-		$total = OrderRepository::plain_total( $order ) . ' ' . $order->get_currency();
+		$order_total = OrderRepository::plain_total( $order );
+		$invoiced    = self::invoiced_fiat( $order );
+		// The crypto shares are valued against what Liddie invoiced, else the order total.
+		$basis = null === $invoiced ? $order_total : $invoiced[0];
+		$unit  = null === $invoiced ? $order->get_currency() : $invoiced[1];
 		if ( '' !== $amount ) {
-			self::row( __( 'Invoiced', 'liddie-for-woocommerce' ), $amount . ' ' . $currency . ' (' . $total . ')' );
+			self::row( __( 'Invoiced', 'liddie-for-woocommerce' ), $amount . ' ' . $currency . ( null === $invoiced ? '' : ' (' . $invoiced[0] . ' ' . $invoiced[1] . ')' ) );
 		}
+		$mismatch = null !== $invoiced && ! self::same_amount( $invoiced, $order_total, $order->get_currency() );
+		echo '<dt>' . esc_html__( 'Order total', 'liddie-for-woocommerce' ) . '</dt><dd' . ( $mismatch ? ' class="liddie-order-panel__mismatch"' : '' ) . '>' . esc_html( $order_total . ' ' . $order->get_currency() );
+		if ( $mismatch ) {
+			echo '<span class="liddie-order-panel__mismatch-note">' . esc_html__( 'Does not match the amount Liddie invoiced.', 'liddie-for-woocommerce' ) . '</span>';
+		}
+		echo '</dd>';
 		if ( '' !== $received ) {
-			$share = self::fiat_share( $received, $amount, OrderRepository::plain_total( $order ) );
-			self::row( __( 'Received', 'liddie-for-woocommerce' ), $received . ' ' . $currency . ( null === $share ? '' : ' (' . self::about( $share, $order->get_currency() ) . ')' ) );
+			$share = self::fiat_share( $received, $amount, $basis );
+			self::row( __( 'Received', 'liddie-for-woocommerce' ), $received . ' ' . $currency . ( null === $share ? '' : ' (' . self::about( $share, $unit ) . ')' ) );
 			$due = ReturnPage::subtract( $amount, $received );
 			if ( null !== $due ) {
-				$due_share = self::fiat_share( $due, $amount, OrderRepository::plain_total( $order ) );
-				self::row( __( 'Outstanding', 'liddie-for-woocommerce' ), $due . ' ' . $currency . ( null === $due_share ? '' : ' (' . self::about( $due_share, $order->get_currency() ) . ')' ) );
+				$due_share = self::fiat_share( $due, $amount, $basis );
+				self::row( __( 'Outstanding', 'liddie-for-woocommerce' ), $due . ' ' . $currency . ( null === $due_share ? '' : ' (' . self::about( $due_share, $unit ) . ')' ) );
 			}
 		}
 		$latest = (string) end( $ids );
@@ -121,6 +132,34 @@ final class OrderPanel {
 		$environment = 'production' === GatewayOptions::get( 'environment', 'sandbox' ) ? 'production' : 'sandbox';
 		$base        = LiddieClient::ENVIRONMENTS[ $environment ]['checkoutBase'];
 		return 1 === preg_match( '/^[0-9a-fA-F]{24}$/D', $payment_id ) ? $base . '/merchant/payments/' . $payment_id : $base . '/merchant/payments';
+	}
+
+	/**
+	 * What Liddie invoiced in fiat for the order's latest payment, from the last read-back, as
+	 * [plain decimal, ISO code]; null when it was not read yet or is unusable.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return array{0: string, 1: string}|null
+	 */
+	public static function invoiced_fiat( \WC_Order $order ): ?array {
+		$amount   = OrderRepository::meta_string( $order, OrderRepository::META_FIAT_AMOUNT );
+		$currency = OrderRepository::meta_string( $order, OrderRepository::META_FIAT_CURRENCY );
+		if ( ! Decimal::isPlainDecimal( $amount ) || ! Decimal::isPositive( $amount ) || 1 !== preg_match( '/^[A-Z]{3}$/D', $currency ) ) {
+			return null;
+		}
+		[ $whole, $fraction ] = array_pad( explode( '.', Decimal::normalize( $amount ), 2 ), 2, '' );
+		return array( $whole . '.' . str_pad( $fraction, 2, '0' ), $currency );
+	}
+
+	/**
+	 * Whether Liddie invoiced exactly the order total, in the order currency.
+	 *
+	 * @param array{0: string, 1: string} $invoiced    From invoiced_fiat().
+	 * @param string                      $order_total Plain decimal order total.
+	 * @param string                      $currency    ISO currency of the order.
+	 */
+	public static function same_amount( array $invoiced, string $order_total, string $currency ): bool {
+		return strtoupper( $currency ) === $invoiced[1] && Decimal::isPlainDecimal( $order_total ) && Decimal::equals( $invoiced[0], $order_total );
 	}
 
 	/**

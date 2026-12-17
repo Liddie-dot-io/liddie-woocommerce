@@ -65,7 +65,7 @@ final class PaymentStatusRecorder {
 	 * @param string $url    Request URL.
 	 * @param int    $status HTTP status.
 	 * @param string $body   Response body.
-	 * @return array{paymentId: string, status: string, amount: ?string, amountPaid: ?string, currency: ?string}|null
+	 * @return array{paymentId: string, status: string, amount: ?string, amountPaid: ?string, currency: ?string, fiatAmount: ?string, fiatCurrency: ?string}|null
 	 */
 	public static function parse( string $method, string $url, int $status, string $body ): ?array {
 		if ( 'GET' !== $method || 200 !== $status ) {
@@ -88,13 +88,18 @@ final class PaymentStatusRecorder {
 		if ( ! is_string( $payment_status ) || 1 !== preg_match( '/^[A-Z_]{2,32}$/D', $payment_status ) || ! is_string( $id ) || strtolower( $id ) !== strtolower( $match[1] ) ) {
 			return null;
 		}
-		$currency = $data['currency'] ?? null;
+		$currency      = $data['currency'] ?? null;
+		$fiat_currency = $data['fiatCurrency'] ?? null;
 		return array(
-			'paymentId'  => $match[1],
-			'status'     => $payment_status,
-			'amount'     => Decimal::field( $data, 'amount' ),
-			'amountPaid' => Decimal::field( $data, 'amountPaid' ),
-			'currency'   => is_string( $currency ) && 1 === preg_match( '/^[A-Z0-9_]{2,20}$/D', $currency ) ? $currency : null,
+			'paymentId'    => $match[1],
+			'status'       => $payment_status,
+			'amount'       => Decimal::field( $data, 'amount' ),
+			'amountPaid'   => Decimal::field( $data, 'amountPaid' ),
+			'currency'     => is_string( $currency ) && 1 === preg_match( '/^[A-Z0-9_]{2,20}$/D', $currency ) ? $currency : null,
+			// What Liddie invoiced in the order currency, shown next to the order total so a
+			// mismatch (the reason an order is held for review) is visible on the order screen.
+			'fiatAmount'   => Decimal::field( $data, 'fiatAmount' ),
+			'fiatCurrency' => is_string( $fiat_currency ) && 1 === preg_match( '/^[A-Za-z]{3}$/D', $fiat_currency ) ? strtoupper( $fiat_currency ) : null,
 		);
 	}
 }
