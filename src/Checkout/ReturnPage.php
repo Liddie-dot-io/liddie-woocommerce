@@ -14,6 +14,7 @@ use Liddie\WooCommerce\I18n\Messages;
 use Liddie\WooCommerce\Plugin;
 use Liddie\WooCommerce\Store\OrderRepository;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -154,14 +155,15 @@ final class ReturnPage {
 	}
 
 	/**
-	 * Whether the page should reload itself: only while money is confirming (or the status is
-	 * still being read), and at most MAX_REFRESHES times.
+	 * Whether the page should reload itself: while nothing has arrived yet (the payer may have
+	 * just sent it), while money is confirming, or while the status is still being read; at
+	 * most MAX_REFRESHES times. Not for a partly paid order: the payer has to act first.
 	 *
 	 * @param string $stage     Stage of the order.
 	 * @param int    $refreshes Reloads already done.
 	 */
 	public static function should_refresh( string $stage, int $refreshes ): bool {
-		return in_array( $stage, array( self::CONFIRMING, self::CHECKING ), true ) && $refreshes < self::MAX_REFRESHES;
+		return in_array( $stage, array( self::AWAITING, self::CONFIRMING, self::CHECKING ), true ) && $refreshes < self::MAX_REFRESHES;
 	}
 
 	/**
@@ -225,24 +227,24 @@ final class ReturnPage {
 	}
 
 	/**
-	 * Heading for a status, or null to keep WooCommerce's.
+	 * Heading for a status (the status word of the term table), or null to keep WooCommerce's
+	 * "Order received" for a paid order.
 	 *
 	 * @param CustomerStatus $status Status.
 	 * @param string         $stage  Stage of a Processing status.
 	 */
 	public static function title_for( CustomerStatus $status, string $stage ): ?string {
-		return match ( $status ) {
-			CustomerStatus::Expired => __( 'Payment expired', 'liddie-for-woocommerce' ),
-			CustomerStatus::Cancelled => __( 'Payment cancelled', 'liddie-for-woocommerce' ),
-			CustomerStatus::Underpaid, CustomerStatus::UnderReview => __( 'Payment under review', 'liddie-for-woocommerce' ),
-			CustomerStatus::Unknown => __( 'Payment not found', 'liddie-for-woocommerce' ),
-			CustomerStatus::Processing => match ( $stage ) {
-				self::AWAITING => __( 'Awaiting payment', 'liddie-for-woocommerce' ),
-				self::PARTIAL => __( 'Partially paid', 'liddie-for-woocommerce' ),
-				default => __( 'Confirming payment', 'liddie-for-woocommerce' ),
-			},
-			default => null,
-		};
+		if ( CustomerStatus::Paid === $status ) {
+			return null;
+		}
+		if ( CustomerStatus::Processing === $status ) {
+			$status = match ( $stage ) {
+				self::AWAITING => CustomerStatus::AwaitingPayment,
+				self::PARTIAL => CustomerStatus::PartiallyPaid,
+				default => CustomerStatus::Processing,
+			};
+		}
+		return Messages::status_label( $status );
 	}
 
 	/**
@@ -269,18 +271,19 @@ final class ReturnPage {
 	}
 
 	/**
-	 * What the payer reads for a partly paid order.
+	 * What the payer reads for a partly paid order: the one partly-paid sentence, then the
+	 * figures of the last Liddie read.
 	 *
 	 * @param array{received: string, invoiced: string, due: string, unit: string} $remaining Amounts.
 	 */
 	public static function partial_text( array $remaining ): string {
-		return sprintf(
-			/* translators: 1: amount received; 2: amount invoiced; 3: still due; 4: cryptocurrency, for example LTC */
-			__( 'We received %1$s of %2$s %4$s. Send the remaining %3$s %4$s from the payment page to complete your order.', 'liddie-for-woocommerce' ),
+		return Messages::for_status( CustomerStatus::PartiallyPaid ) . ' ' . sprintf(
+			/* translators: 1: amount received; 2: amount invoiced; 3: still due; 4: coin ticker, for example LTC */
+			__( 'Received: %1$s of %2$s %4$s. Remaining: %3$s %4$s.', 'liddie-for-woocommerce' ),
 			$remaining['received'],
 			$remaining['invoiced'],
 			$remaining['due'],
-			$remaining['unit']
+			Terms::symbol( $remaining['unit'] )
 		);
 	}
 
@@ -312,8 +315,8 @@ final class ReturnPage {
 	 */
 	public static function processing_text( string $stage, bool $refreshing ): string {
 		return match ( $stage ) {
-			self::AWAITING => __( 'We have not received your payment yet. If you have not paid, return to the payment page to complete it.', 'liddie-for-woocommerce' ),
-			self::PARTIAL => __( 'We received part of your payment. Send the rest from the payment page to complete your order.', 'liddie-for-woocommerce' ),
+			self::AWAITING => Messages::for_status( CustomerStatus::AwaitingPayment ),
+			self::PARTIAL => Messages::for_status( CustomerStatus::PartiallyPaid ),
 			self::CONFIRMING => $refreshing
 				? Messages::for_status( CustomerStatus::Processing )
 				: __( 'Your payment is being confirmed on the network. This can take a while; you will receive an email when your order is confirmed.', 'liddie-for-woocommerce' ),
@@ -325,8 +328,8 @@ final class ReturnPage {
 
 	/**
 	 * Reloads the page while the payment is being confirmed, without JavaScript, at most
-	 * MAX_REFRESHES times. Each reload goes through the same throttled read-back. Nothing is
-	 * reloaded while the payer still has to pay (that would only spend the merchant's API budget).
+	 * MAX_REFRESHES times. Each reload goes through the same throttled read-back. A partly paid
+	 * order is not reloaded: the payer has to send the rest first.
 	 */
 	public static function refresh_while_processing(): void {
 		foreach ( self::$statuses as $order_id => $status ) {

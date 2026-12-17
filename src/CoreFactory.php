@@ -110,6 +110,13 @@ final class CoreFactory {
 	}
 
 	/**
+	 * The clock every Liddie service uses (the fake one in the integration tests).
+	 */
+	public static function clock(): Clock {
+		return self::$test_clock ?? new SystemClock();
+	}
+
+	/**
 	 * The plugin logger, always redacting.
 	 */
 	public static function logger(): Logger {

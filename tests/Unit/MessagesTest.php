@@ -13,6 +13,7 @@ use Liddie\WooCommerce\I18n\Messages;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Environment;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\CustomerMessages;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ConnectionStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ConnectionTester;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreationFailed;
@@ -92,22 +93,91 @@ final class MessagesTest extends TestCase {
 		}
 	}
 
-	/** @return iterable<string, array{string|null, string|null}> */
+	/** @return iterable<string, array{string, string|null}> */
 	public static function minimums(): iterable {
-		yield 'integer' => array( '25', '25.00' );
-		yield 'one decimal' => array( '24.5', '24.50' );
-		yield 'exact cents' => array( '24.99', '24.99' );
-		yield 'never rounds down' => array( '24.991', '25.00' );
-		yield 'carry' => array( '0.999', '1.00' );
-		yield 'trailing zeros are exact' => array( '3.1000', '3.10' );
-		yield 'null' => array( null, null );
+		yield 'integer' => array( '25', 'Minimum 25.00 EUR' );
+		yield 'one decimal' => array( '24.5', 'Minimum 24.50 EUR' );
+		yield 'never rounds down' => array( '24.991', 'Minimum 25.00 EUR' );
+		yield 'carry' => array( '0.999', 'Minimum 1.00 EUR' );
 		yield 'exponent' => array( '1e3', null );
 		yield 'negative' => array( '-1', null );
 		yield 'comma' => array( '1,5', null );
 	}
 
 	#[DataProvider( 'minimums' )]
-	public function test_format_minimum( ?string $input, ?string $expected ): void {
-		self::assertSame( $expected, Messages::format_minimum( $input ) );
+	public function test_minimum_line_is_the_core_line( string $input, ?string $expected ): void {
+		self::assertSame( $expected, Messages::minimum_line( $input, 'EUR' ) );
+		self::assertSame( $expected, Terms::minimumLine( $input, 'EUR' ) );
+	}
+
+	public function test_term_helpers_say_exactly_what_the_core_term_table_says(): void {
+		self::assertSame( Terms::PAYMENT_METHOD_TITLE, Messages::method_title() );
+		self::assertSame( Terms::PAYMENT_METHOD_DESCRIPTION, Messages::method_description() );
+		self::assertSame( Terms::PAYMENT_METHOD_NAME, Messages::method_name() );
+		self::assertSame( Terms::CHOOSE_COIN, Messages::choose_coin() );
+		self::assertSame( Terms::COIN_UNAVAILABLE, Messages::coin_unavailable() );
+		foreach ( CustomerStatus::cases() as $status ) {
+			self::assertSame( Terms::statusLabel( $status ), Messages::status_label( $status ), $status->name );
+		}
+		self::assertSame( Terms::shopperMessages()['belowMinimum'], Messages::below_minimum( null ) );
+		self::assertSame( sprintf( Terms::shopperMessages()['belowMinimumWithFigure'], '23.00', 'EUR' ), Messages::below_minimum( array( '23.00', 'EUR' ) ) );
+	}
+
+	/**
+	 * The plugin's source files (PHP and the blocks script) that render text.
+	 *
+	 * @return list<string>
+	 */
+	private static function source_files(): array {
+		$root  = dirname( __DIR__, 2 );
+		$files = array( $root . '/assets/js/blocks.js', $root . '/assets/js/admin.js' );
+		$it    = new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $root . '/src', \FilesystemIterator::SKIP_DOTS ) );
+		foreach ( $it as $file ) {
+			if ( $file instanceof \SplFileInfo && 'php' === $file->getExtension() ) {
+				$files[] = $file->getPathname();
+			}
+		}
+		return $files;
+	}
+
+	public function test_no_local_variant_of_a_term_is_left_in_the_source(): void {
+		$banned = array(
+			'Choose a cryptocurrency',
+			'Choose the cryptocurrency',
+			'Below the minimum',
+			'below the minimum for crypto payments',
+			'(lowest minimum',
+			"'Liddie Crypto Payments'",
+			'Payment expired',
+			'Payment cancelled',
+			'Payment under review',
+			'Payment not found',
+			'Confirming payment',
+			'Waiting for the payment',
+			'Confirming on the network',
+			'Received, settling',
+			"'Settled'",
+			'(TRON)',
+			'BNB Chain',
+			"'Ether'",
+			'We received part of your payment',
+			'If you have not paid, return to the payment page',
+			'liddie-currency__network',
+			'assets/images/coins',
+		);
+		foreach ( self::source_files() as $file ) {
+			$source = (string) file_get_contents( $file );
+			foreach ( $banned as $variant ) {
+				self::assertStringNotContainsString( $variant, $source, basename( $file ) . ' still says ' . $variant );
+			}
+		}
+	}
+
+	public function test_every_term_msgid_in_the_source_is_the_term_table_string(): void {
+		$terms = array( Terms::PAYMENT_METHOD_TITLE, Terms::CHOOSE_COIN, Terms::MINIMUM_LINE, Terms::COIN_UNAVAILABLE, CustomerMessages::BELOW_MINIMUM, CustomerMessages::BELOW_MINIMUM_WITH_FIGURE );
+		$js    = (string) file_get_contents( dirname( __DIR__, 2 ) . '/assets/js/blocks.js' );
+		foreach ( $terms as $term ) {
+			self::assertStringContainsString( "__( '" . $term . "', 'liddie-for-woocommerce' )", $js, $term );
+		}
 	}
 }

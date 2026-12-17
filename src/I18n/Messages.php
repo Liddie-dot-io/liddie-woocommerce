@@ -12,17 +12,118 @@ namespace Liddie\WooCommerce\I18n;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Environment;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ConnectionStatus;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreationFailed;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * The core's canonical English strings (I18n\CustomerMessages and ConnectionTester), repeated
- * literally inside WordPress translation calls so makepot can extract them. A unit test
- * asserts each one is identical to the core's constant, so the four Liddie plugins always say
- * the same thing. None of them carries a key, an HTTP status, a provider name or raw API text.
+ * The core's canonical English strings (the term table I18n\Terms, I18n\CustomerMessages and
+ * ConnectionTester), repeated literally inside WordPress translation calls so makepot can
+ * extract them. A unit test asserts each one is identical to the core's constant, so the four
+ * Liddie plugins always say the same thing. None of them carries a key, an HTTP status, a
+ * provider name or raw API text.
  */
 final class Messages {
+
+	/**
+	 * Default payment method title at checkout (Terms::PAYMENT_METHOD_TITLE).
+	 */
+	public static function method_title(): string {
+		return __( 'Pay with crypto', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * Default payment method description at checkout (Terms::PAYMENT_METHOD_DESCRIPTION).
+	 */
+	public static function method_description(): string {
+		return __( 'Pay with Bitcoin, Ethereum, USDT, USDC and other crypto from your own wallet. You choose the coin and network before you pay.', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * The payment method's name in admin screens and order notes (Terms::PAYMENT_METHOD_NAME).
+	 */
+	public static function method_name(): string {
+		return __( 'Liddie', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * Label of the coin selector (Terms::CHOOSE_COIN).
+	 */
+	public static function choose_coin(): string {
+		return __( 'Choose a coin', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * A coin that cannot be chosen for this order (Terms::COIN_UNAVAILABLE).
+	 */
+	public static function coin_unavailable(): string {
+		return __( 'Unavailable', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * "Minimum 23.00 EUR" (Terms::MINIMUM_LINE), or null when the figure is unusable.
+	 *
+	 * @param string $amount   Plain decimal minimum.
+	 * @param string $currency ISO currency.
+	 */
+	public static function minimum_line( string $amount, string $currency ): ?string {
+		$currency = strtoupper( $currency );
+		$figure   = Terms::minimumAmount( $amount, $currency );
+		if ( null === $figure || 1 !== preg_match( '/^[A-Z]{3}$/D', $currency ) ) {
+			return null;
+		}
+		return sprintf(
+			/* translators: 1: minimum amount, for example 23.00; 2: store currency, for example EUR */
+			__( 'Minimum %1$s %2$s', 'liddie-for-woocommerce' ),
+			$figure,
+			$currency
+		);
+	}
+
+	/**
+	 * The short status word of a payment state (Terms::statusLabel()).
+	 *
+	 * @param CustomerStatus $status Status.
+	 */
+	public static function status_label( CustomerStatus $status ): string {
+		return match ( $status ) {
+			CustomerStatus::Paid => __( 'Paid', 'liddie-for-woocommerce' ),
+			CustomerStatus::Processing => __( 'Confirming', 'liddie-for-woocommerce' ),
+			CustomerStatus::AwaitingPayment => __( 'Awaiting payment', 'liddie-for-woocommerce' ),
+			CustomerStatus::PartiallyPaid => __( 'Partially paid', 'liddie-for-woocommerce' ),
+			CustomerStatus::Underpaid => __( 'Underpaid', 'liddie-for-woocommerce' ),
+			CustomerStatus::UnderReview => __( 'Under review', 'liddie-for-woocommerce' ),
+			CustomerStatus::Expired => __( 'Expired', 'liddie-for-woocommerce' ),
+			CustomerStatus::Cancelled => __( 'Cancelled', 'liddie-for-woocommerce' ),
+			CustomerStatus::Unknown => __( 'Unknown', 'liddie-for-woocommerce' ),
+		};
+	}
+
+	/**
+	 * The payer's message for a total below the minimum, naming the minimum when it is known
+	 * in the order currency (CustomerMessages::BELOW_MINIMUM_WITH_FIGURE / BELOW_MINIMUM).
+	 *
+	 * @param array{0: string, 1: string}|null $figure Minimum amount and ISO currency.
+	 */
+	public static function below_minimum( ?array $figure ): string {
+		if ( null !== $figure ) {
+			return sprintf(
+				/* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
+				__( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
+				$figure[0],
+				$figure[1]
+			);
+		}
+		return __( 'This amount is below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * Checkout error when the store accepts several coins and the payer picked none.
+	 */
+	public static function choose_coin_error(): string {
+		return __( 'Choose the coin you want to pay with.', 'liddie-for-woocommerce' );
+	}
 
 	/**
 	 * What the payer sees when the payment could not be started.
@@ -57,15 +158,7 @@ final class Messages {
 						)
 						: __( 'This amount may be below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
 				}
-				if ( null !== $figure ) {
-					return sprintf(
-						/* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
-						__( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
-						$figure[0],
-						$figure[1]
-					);
-				}
-				return __( 'This amount is below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
+				return self::below_minimum( $figure );
 			case PaymentCreationFailed::ORDER_CHANGED:
 				return __( 'Your order changed after the payment started. Please contact the store.', 'liddie-for-woocommerce' );
 			case PaymentCreationFailed::TEMPORARY:
@@ -144,34 +237,14 @@ final class Messages {
 	 */
 	public static function minimum_figure( PaymentCreationFailed $failure, ?string $order_currency ): ?array {
 		$figure = $failure->minimumFigure();
-		if ( null === $figure || 1 !== preg_match( '/^[A-Z]{3}$/D', $figure[1] ) ) {
+		// At most nine whole digits: an absurd figure is not named to the payer.
+		if ( null === $figure || 1 !== preg_match( '/^[A-Z]{3}$/D', $figure[1] ) || 1 !== preg_match( '/^\d{1,9}(\.\d{1,18})?$/D', $figure[0] ) ) {
 			return null;
 		}
 		if ( null !== $order_currency && strtoupper( $order_currency ) !== $figure[1] ) {
 			return null;
 		}
-		$amount = self::format_minimum( $figure[0] );
+		$amount = Terms::minimumAmount( $figure[0], $figure[1] );
 		return null === $amount ? null : array( $amount, $figure[1] );
-	}
-
-	/**
-	 * A minimum with two decimals, never rounded down, or null when unusable.
-	 *
-	 * @param string|null $minimum Plain decimal string.
-	 */
-	public static function format_minimum( ?string $minimum ): ?string {
-		if ( null === $minimum || 1 !== preg_match( '/^\d{1,9}(\.\d{1,8})?$/D', $minimum ) ) {
-			return null;
-		}
-		$parts    = explode( '.', $minimum, 2 );
-		$fraction = substr( str_pad( $parts[1] ?? '', 2, '0' ), 0, 2 );
-		$rest     = substr( $parts[1] ?? '', 2 );
-		if ( '' !== $rest && '' !== trim( $rest, '0' ) ) {
-			// Never round a minimum down: 24.999 is shown as 25.00.
-			$cents    = (int) $parts[0] * 100 + (int) $fraction + 1;
-			$parts[0] = (string) intdiv( $cents, 100 );
-			$fraction = str_pad( (string) ( $cents % 100 ), 2, '0', STR_PAD_LEFT );
-		}
-		return $parts[0] . '.' . $fraction;
 	}
 }

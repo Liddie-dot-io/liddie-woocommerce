@@ -28,35 +28,52 @@
 	const field = data.field || 'liddie_currency';
 
 	/**
-	 * Where a cart total stands against a currency's minimum. The server computes the
-	 * thresholds in the store currency (Minimums::threshold(), the same values the classic
-	 * checkout uses); this script only compares integer cents with them.
+	 * The cart total in the minor units of a coin's minimum (its ISO 4217 decimals), or null.
 	 *
-	 * @param {Object}      choice Currency choice.
-	 * @param {Object|null} total  { cents, code }.
+	 * @param {Object|null} total   { value, minorUnit, code } from the cart.
+	 * @param {Object}      minimum Threshold of the choice.
+	 * @return {number|null} Units, rounded down.
+	 */
+	const totalUnits = ( total, minimum ) => {
+		if ( total === null || total.code !== minimum.currency || ! Number.isInteger( minimum.decimals ) ) {
+			return null;
+		}
+		const shift = total.minorUnit - minimum.decimals;
+		return shift >= 0 ? Math.floor( total.value / Math.pow( 10, shift ) ) : total.value * Math.pow( 10, -shift );
+	};
+
+	/**
+	 * Where a cart total stands against a coin's minimum. The server computes the thresholds
+	 * in the store currency (the core's PublishedMinimums, the same values the classic
+	 * checkout uses); this script only compares integers with them.
+	 *
+	 * @param {Object}      choice Coin choice.
+	 * @param {Object|null} total  Cart total.
 	 * @return {string} 'below', 'uncertain', 'met' or 'unknown'.
 	 */
 	const minimumStatus = ( choice, total ) => {
 		const minimum = choice.minimum || {};
-		if ( total === null || ! Number.isFinite( total.cents ) || total.code !== minimum.currency ) {
+		const units = totalUnits( total, minimum );
+		const known = Number.isInteger( minimum.belowUnits ) || Number.isInteger( minimum.hintUnits );
+		if ( units === null || ! Number.isFinite( units ) || ! known ) {
 			return 'unknown';
 		}
-		if ( Number.isInteger( minimum.belowCents ) && total.cents < minimum.belowCents ) {
+		if ( Number.isInteger( minimum.belowUnits ) && units < minimum.belowUnits ) {
 			return 'below';
 		}
-		if ( Number.isInteger( minimum.hintCents ) && total.cents < minimum.hintCents ) {
+		if ( Number.isInteger( minimum.hintUnits ) && units < minimum.hintUnits ) {
 			return 'uncertain';
 		}
-		return Number.isInteger( minimum.belowCents ) || Number.isInteger( minimum.hintCents ) ? 'met' : 'unknown';
+		return 'met';
 	};
 
 	const isBelow = ( choice, total ) => minimumStatus( choice, total ) === 'below';
 
 	/**
-	 * The minimum line of a choice, or null (mirrors CurrencyPicker::hint_text()).
+	 * The line under a coin, or null (mirrors CurrencyPicker::hint_text()).
 	 *
-	 * @param {Object}      choice Currency choice.
-	 * @param {Object|null} total  { cents, code }.
+	 * @param {Object}      choice Coin choice.
+	 * @param {Object|null} total  Cart total.
 	 * @return {string|null} Text.
 	 */
 	const hintText = ( choice, total ) => {
@@ -66,54 +83,46 @@
 		}
 		const minimum = choice.minimum || {};
 		if ( typeof minimum.amount === 'string' ) {
-			/* translators: 1: minimum amount, for example 4.60; 2: store currency, for example EUR */
+			/* translators: 1: minimum amount, for example 23.00; 2: store currency, for example EUR */
 			return sprintf( __( 'Minimum %1$s %2$s', 'liddie-for-woocommerce' ), minimum.amount, minimum.currency );
 		}
-		return status === 'below' ? __( 'Below the minimum', 'liddie-for-woocommerce' ) : null;
+		return status === 'below' ? __( 'Unavailable', 'liddie-for-woocommerce' ) : null;
 	};
 
 	/**
-	 * What the payer reads when no accepted currency can take the total (mirrors
-	 * CurrencyPicker::nothing_payable_message()).
+	 * What the payer reads when no accepted coin can take the total (mirrors
+	 * CurrencyPicker::all_below_text()): the lowest minimum when every coin has a figure.
 	 *
 	 * @return {string} Text.
 	 */
 	const nothingPayableText = () => {
-		if ( currencies.length === 1 ) {
-			const only = currencies[ 0 ].minimum || {};
-			return typeof only.amount === 'string'
-				? /* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
-				sprintf( __( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ), only.amount, only.currency )
-				: __( 'This amount is below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
-		}
 		let lowest = null;
 		for ( const choice of currencies ) {
 			const minimum = choice.minimum || {};
-			if ( typeof minimum.amount !== 'string' || ! Number.isInteger( minimum.belowCents ) ) {
+			if ( typeof minimum.amount !== 'string' || ! Number.isInteger( minimum.hintUnits ) ) {
 				lowest = null;
 				break;
 			}
-			if ( lowest === null || minimum.hintCents < lowest.hintCents ) {
+			if ( lowest === null || minimum.hintUnits < lowest.hintUnits ) {
 				lowest = minimum;
 			}
 		}
 		return lowest
-			? /* translators: 1: the lowest minimum amount, for example 4.60; 2: its currency, for example EUR */
-			sprintf( __( 'This order is below the minimum for crypto payments (lowest minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ), lowest.amount, lowest.currency )
-			: __( 'This order is below the minimum for crypto payments. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
+			? /* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
+			sprintf( __( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ), lowest.amount, lowest.currency )
+			: __( 'This amount is below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
 	};
 
 	const cartTotal = ( billing ) => {
 		if ( ! billing || ! billing.cartTotal || ! billing.currency ) {
 			return null;
 		}
-		const minor = Number( billing.currency.minorUnit );
+		const minorUnit = Number( billing.currency.minorUnit );
 		const value = Number( billing.cartTotal.value );
-		if ( ! Number.isFinite( minor ) || ! Number.isFinite( value ) ) {
+		if ( ! Number.isInteger( minorUnit ) || minorUnit < 0 || ! Number.isFinite( value ) ) {
 			return null;
 		}
-		const cents = minor >= 2 ? Math.floor( value / Math.pow( 10, minor - 2 ) ) : value * Math.pow( 10, 2 - minor );
-		return { cents, code: billing.currency.code };
+		return { value, minorUnit, code: billing.currency.code };
 	};
 
 	const Label = ( props ) => {
@@ -129,6 +138,7 @@
 	const Choice = ( props ) => {
 		const choice = props.choice;
 		const id = 'liddie-blocks-currency-' + choice.ticker.toLowerCase();
+		const icon = choice.icon ? el( 'img', { className: 'liddie-currency__icon', src: choice.icon, alt: '', width: 24, height: 24 } ) : null;
 		return el(
 			'label',
 			{ className: 'liddie-currency' + ( props.disabled ? ' is-disabled' : '' ), htmlFor: id },
@@ -141,12 +151,11 @@
 				disabled: props.disabled,
 				onChange: () => props.onSelect( choice.ticker ),
 			} ),
-			el( 'img', { className: 'liddie-currency__icon', src: choice.icon, alt: '', width: 24, height: 24 } ),
+			icon,
 			el(
 				'span',
 				{ className: 'liddie-currency__text' },
-				el( 'span', { className: 'liddie-currency__name' }, choice.coin ),
-				choice.network ? el( 'span', { className: 'liddie-currency__network' }, choice.network ) : null,
+				el( 'span', { className: 'liddie-currency__name' }, choice.label ),
 				props.hint ? el( 'span', { className: 'liddie-currency__minimum' }, props.hint ) : null
 			)
 		);
@@ -169,7 +178,7 @@
 					if ( currencies.length > 1 && current === '' ) {
 						return {
 							type: responseTypes.ERROR,
-							message: __( 'Choose the cryptocurrency you want to pay with.', 'liddie-for-woocommerce' ),
+							message: __( 'Choose the coin you want to pay with.', 'liddie-for-woocommerce' ),
 						};
 					}
 					const paymentMethodData = {};
@@ -190,7 +199,7 @@
 				el(
 					'fieldset',
 					{ key: 'p', className: 'liddie-currencies' },
-					el( 'legend', { className: 'liddie-currencies__legend' }, __( 'Choose a cryptocurrency', 'liddie-for-woocommerce' ) ),
+					el( 'legend', { className: 'liddie-currencies__legend' }, __( 'Choose a coin', 'liddie-for-woocommerce' ) ),
 					currencies.map( ( choice ) =>
 						el( Choice, {
 							key: choice.ticker,
@@ -208,8 +217,8 @@
 				el(
 					'p',
 					{ key: 's', className: 'liddie-single' },
-					el( 'img', { className: 'liddie-currency__icon', src: currencies[ 0 ].icon, alt: '', width: 20, height: 20 } ),
-					/* translators: %s: currency name, for example USDT (TRON) */
+					currencies[ 0 ].icon ? el( 'img', { className: 'liddie-currency__icon', src: currencies[ 0 ].icon, alt: '', width: 20, height: 20 } ) : null,
+					/* translators: %s: coin name, for example USDT (Tron) */
 					el( 'span', null, sprintf( __( 'You pay in %s.', 'liddie-for-woocommerce' ), currencies[ 0 ].label ) )
 				)
 			);

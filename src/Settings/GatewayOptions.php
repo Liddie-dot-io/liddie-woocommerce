@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Liddie\WooCommerce\Settings;
 
 use Liddie\WooCommerce\Checkout\Currencies;
+use Liddie\WooCommerce\I18n\Messages;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -31,6 +32,12 @@ final class GatewayOptions {
 	public const CREDENTIALS_OPTION = 'liddie_wc_credentials';
 	public const STORE_ID_OPTION    = 'liddie_wc_store_id';
 	public const DEFAULT_PREFIX     = 'woo-';
+
+	/**
+	 * The default description of 0.2.0 and earlier. A store that never edited it shows the
+	 * current default from the term table instead (one wording in every Liddie plugin).
+	 */
+	public const LEGACY_DEFAULT_DESCRIPTION = 'Pay with Bitcoin, USDT, USDC or another cryptocurrency.';
 
 	/**
 	 * The WooCommerce gateway option.
@@ -60,6 +67,27 @@ final class GatewayOptions {
 	public static function get( string $key, string $default_value = '' ): string {
 		$value = self::all()[ $key ] ?? null;
 		return is_string( $value ) || is_int( $value ) ? (string) $value : $default_value;
+	}
+
+	/**
+	 * The payment method title at checkout (the term table's default when empty).
+	 */
+	public static function title(): string {
+		$title = trim( self::get( 'title' ) );
+		return '' === $title ? Messages::method_title() : $title;
+	}
+
+	/**
+	 * The payment method description at checkout: the merchant's own text, or the term
+	 * table's default when it was never set or is still the 0.2.0 default.
+	 */
+	public static function description(): string {
+		$all = self::all();
+		if ( ! array_key_exists( 'description', $all ) ) {
+			return Messages::method_description();
+		}
+		$description = is_string( $all['description'] ) ? $all['description'] : '';
+		return self::LEGACY_DEFAULT_DESCRIPTION === trim( $description ) ? Messages::method_description() : $description;
 	}
 
 	/**

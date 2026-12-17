@@ -36,18 +36,20 @@ final class Gateway extends \WC_Payment_Gateway {
 	 */
 	public function __construct() {
 		$this->id                 = Plugin::GATEWAY_ID;
-		$this->method_title       = __( 'Liddie Crypto Payments', 'liddie-for-woocommerce' );
-		$this->method_description = __( 'Accept Bitcoin, USDT, USDC and other cryptocurrencies. Orders are marked as paid only after Liddie confirms the payment.', 'liddie-for-woocommerce' );
+		$this->method_title       = Messages::method_name();
+		$this->method_description = __( 'Accept Bitcoin, Ethereum, USDT, USDC and other crypto. Orders are marked as paid only after Liddie confirms the payment.', 'liddie-for-woocommerce' );
 		$this->icon               = Plugin::asset_url( 'assets/images/liddie-mark.svg' );
 		$this->supports           = array( 'products' );
 
 		$this->form_fields = SettingsForm::fields();
 		$this->init_settings();
 
-		$this->title       = $this->get_option( 'title', __( 'Pay with crypto', 'liddie-for-woocommerce' ) );
-		$this->description = $this->get_option( 'description' );
-		$this->enabled     = $this->get_option( 'enabled', 'no' );
-		$this->has_fields  = count( GatewayOptions::currencies() ) > 1;
+		// The 0.2.0 default description is shown (and saved) as the term table's default.
+		$this->settings['description'] = GatewayOptions::description();
+		$this->title                   = GatewayOptions::title();
+		$this->description             = GatewayOptions::description();
+		$this->enabled                 = $this->get_option( 'enabled', 'no' );
+		$this->has_fields              = count( GatewayOptions::currencies() ) > 1;
 
 		add_action(
 			'woocommerce_update_options_payment_gateways_' . $this->id,
@@ -75,7 +77,7 @@ final class Gateway extends \WC_Payment_Gateway {
 	 * Gateway icon on the classic checkout.
 	 */
 	public function get_icon(): string {
-		$icon     = '<img class="liddie-gateway-icon" src="' . esc_url( Plugin::asset_url( 'assets/images/liddie-mark.svg' ) ) . '" alt="' . esc_attr__( 'Liddie', 'liddie-for-woocommerce' ) . '" width="24" height="20" />';
+		$icon     = '<img class="liddie-gateway-icon" src="' . esc_url( Plugin::asset_url( 'assets/images/liddie-mark.svg' ) ) . '" alt="' . esc_attr( Messages::method_name() ) . '" width="24" height="20" />';
 		$filtered = apply_filters( 'woocommerce_gateway_icon', $icon, $this->id ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce's own gateway icon filter.
 		return is_string( $filtered ) ? $filtered : $icon;
 	}
@@ -88,9 +90,9 @@ final class Gateway extends \WC_Payment_Gateway {
 	}
 
 	/**
-	 * Checks the payer's currency choice before the order is processed. When no accepted
-	 * currency can take the total, the payer reads that reason (with the lowest minimum), not
-	 * "choose a cryptocurrency" for a list where nothing can be chosen.
+	 * Checks the payer's coin choice before the order is processed. When no accepted coin
+	 * can take the total, the payer reads that reason (with the lowest minimum), not "choose
+	 * a coin" for a list where nothing can be chosen.
 	 */
 	public function validate_fields(): bool {
 		$message = self::choice_error();
@@ -109,7 +111,7 @@ final class Gateway extends \WC_Payment_Gateway {
 			return null;
 		}
 		$nothing_payable = CurrencyPicker::nothing_posted() ? CurrencyPicker::nothing_payable_message() : null;
-		return $nothing_payable ?? __( 'Choose the cryptocurrency you want to pay with.', 'liddie-for-woocommerce' );
+		return $nothing_payable ?? Messages::choose_coin_error();
 	}
 
 	/**
@@ -126,7 +128,7 @@ final class Gateway extends \WC_Payment_Gateway {
 		}
 		$choice = CurrencyPicker::posted_choice();
 		if ( false === $choice ) {
-			wc_add_notice( self::choice_error() ?? __( 'Choose the cryptocurrency you want to pay with.', 'liddie-for-woocommerce' ), 'error' );
+			wc_add_notice( self::choice_error() ?? Messages::choose_coin_error(), 'error' );
 			return array( 'result' => 'failure' );
 		}
 
@@ -233,13 +235,13 @@ final class Gateway extends \WC_Payment_Gateway {
 			$figure = Messages::minimum_figure( $failure, $currency );
 			if ( null === $figure ) {
 				return sprintf(
-					/* translators: %s: payment currency, for example Litecoin, or "the payment method" */
+					/* translators: %s: coin, for example LTC (Litecoin), or "the payment method" */
 					__( 'The Liddie payment was not started: the order total is below the Liddie minimum for %s. The payer was asked to choose another payment method or add items. The order was left unpaid.', 'liddie-for-woocommerce' ),
 					$coin
 				);
 			}
 			return sprintf(
-				/* translators: 1: payment currency, for example Litecoin, or "the payment method"; 2: minimum amount, for example 4.60; 3: its currency, for example EUR */
+				/* translators: 1: coin, for example LTC (Litecoin), or "the payment method"; 2: minimum amount, for example 4.60; 3: its currency, for example EUR */
 				__( 'The Liddie payment was not started: the order total is below the Liddie minimum for %1$s (minimum %2$s %3$s). The payer was asked to choose another payment method or add items. The order was left unpaid.', 'liddie-for-woocommerce' ),
 				$coin,
 				$figure[0],

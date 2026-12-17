@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Exposes the gateway to the blocks checkout. The payment itself goes through the same
  * Gateway::process_payment() as the classic checkout; the script only renders the option
- * and passes the payer's currency choice as payment data.
+ * and passes the payer's coin choice as payment data.
  */
 final class BlocksPaymentMethod extends AbstractPaymentMethodType {
 
@@ -70,10 +70,10 @@ final class BlocksPaymentMethod extends AbstractPaymentMethodType {
 	 */
 	public function get_payment_method_data(): array {
 		return array(
-			'title'         => GatewayOptions::get( 'title', __( 'Pay with crypto', 'liddie-for-woocommerce' ) ),
-			'description'   => GatewayOptions::get( 'description' ),
+			'title'         => GatewayOptions::title(),
+			'description'   => GatewayOptions::description(),
 			'logo'          => Plugin::asset_url( 'assets/images/liddie-mark.svg' ),
-			'currencies'    => CurrencyPicker::choices(),
+			'currencies'    => CurrencyPicker::script_choices(),
 			'storeCurrency' => get_woocommerce_currency(),
 			'field'         => CurrencyPicker::FIELD,
 			'supports'      => array( 'products' ),

@@ -72,3 +72,9 @@ function wp_remote_retrieve_response_code( mixed $response ): int|string {
 function wp_remote_retrieve_body( mixed $response ): string {
 	return is_array( $response ) && is_string( $response['body'] ?? null ) ? $response['body'] : '';
 }
+
+function get_woocommerce_currency(): string {
+	$currency = Wp::$options['woocommerce_currency'] ?? 'EUR';
+	return is_string( $currency ) ? $currency : 'EUR';
+}
+function plugins_url( string $path = '', string $plugin = '' ): string { return 'http://127.0.0.1/wp-content/plugins/liddie-for-woocommerce/' . ltrim( $path, '/' ); }

@@ -101,11 +101,13 @@ final class RegressionTest extends IntegrationCase {
 	public function test_a_cold_minimum_cache_costs_one_request_for_every_currency(): void {
 		GatewayOptions::save_store_id( 'st-' . bin2hex( random_bytes( 12 ) ) ); // A cache nobody filled yet.
 
-		$minimums = Minimums::for_tickers( array( 'LTC', 'USDT_TRC20', 'BTC' ) );
+		$thresholds = Minimums::thresholds( array( 'LTC', 'USDT_TRC20', 'BTC' ), 'USD' );
 
-		self::assertSame( array( 'LTC' => '5', 'USDT_TRC20' => '25', 'BTC' => null ), $minimums );
+		self::assertSame( '5.00', $thresholds['LTC']->amount );
+		self::assertSame( '25.00', $thresholds['USDT_TRC20']->amount );
+		self::assertNull( $thresholds['BTC']->amount, 'a coin the list does not publish has no minimum' );
 		self::assertSame( array( '/api/v1/min-orders' ), array_column( $this->api->requests, 'path' ) );
-		Minimums::for_tickers( array( 'LTC', 'USDT_TRC20', 'BTC' ) );
+		Minimums::thresholds( array( 'LTC', 'USDT_TRC20', 'BTC' ), 'USD' );
 		self::assertCount( 1, $this->api->requests, 'warm: no request at all' );
 	}
 

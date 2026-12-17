@@ -15,7 +15,12 @@ defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 
 require_once __DIR__ . '/lib/liddie-core/autoload.php';
 require_once __DIR__ . '/src/Checkout/Currencies.php';
+require_once __DIR__ . '/src/Checkout/TransientCache.php';
 require_once __DIR__ . '/src/Checkout/Minimums.php';
+require_once __DIR__ . '/src/I18n/Messages.php';
+require_once __DIR__ . '/src/Log/WcLogger.php';
+require_once __DIR__ . '/src/CoreFactory.php';
+require_once __DIR__ . '/src/Http/WpTransport.php';
 require_once __DIR__ . '/src/Settings/GatewayOptions.php';
 require_once __DIR__ . '/src/Settings/OptionSettingsStore.php';
 require_once __DIR__ . '/src/Admin/AdminNotices.php';

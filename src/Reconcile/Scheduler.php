@@ -64,9 +64,8 @@ final class Scheduler {
 	public static function run_scheduled(): void {
 		self::run();
 		// Keeps the checkout's minimum cache warm, so a render never waits for Liddie.
-		$accepted = GatewayOptions::currencies();
-		if ( array() !== $accepted ) {
-			Minimums::refresh( $accepted );
+		if ( array() !== GatewayOptions::currencies() ) {
+			Minimums::refresh();
 		}
 		ProcessedEventsTable::prune();
 	}

@@ -9,45 +9,20 @@ declare(strict_types=1);
 
 namespace Liddie\WooCommerce\Checkout;
 
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Catalog of Liddie currency tickers with their display names and icons. Coin and network
- * names are proper nouns and are not translated. The minimum order of each currency is
- * never hard-coded here: it is read from Liddie (see Minimums).
+ * The Liddie currencies, read from the core's one term table (Terms::COINS): the same names
+ * ("USDT (Tron)", "BTC (Bitcoin)") and the same icons as every other Liddie store plugin. Coin
+ * and network names are proper nouns and are not translated. The minimum order of each
+ * currency is never hard-coded here: it is read from Liddie (see Minimums).
  */
 final class Currencies {
 
-	/**
-	 * Ticker => [coin, network or null, icon file in assets/images/coins].
-	 *
-	 * @var array<string, array{0: string, 1: string|null, 2: string}>
-	 */
-	private const CATALOG = array(
-		'BTC'          => array( 'Bitcoin', null, 'btc' ),
-		'ETH'          => array( 'Ether', 'Ethereum', 'eth' ),
-		'ETH_BASE'     => array( 'Ether', 'Base', 'base' ),
-		'LTC'          => array( 'Litecoin', null, 'ltc' ),
-		'BCH'          => array( 'Bitcoin Cash', null, 'bch' ),
-		'DOGE'         => array( 'Dogecoin', null, 'doge' ),
-		'DASH'         => array( 'Dash', null, 'dash' ),
-		'XRP'          => array( 'XRP', null, 'xrp' ),
-		'SOL'          => array( 'Solana', null, 'sol' ),
-		'TRX'          => array( 'TRON', null, 'trx' ),
-		'BNB'          => array( 'BNB', 'BNB Chain', 'bnb' ),
-		'AVAX'         => array( 'Avalanche', null, 'avax' ),
-		'MATIC'        => array( 'POL', 'Polygon', 'matic' ),
-		'USDT_TRC20'   => array( 'USDT', 'TRON', 'usdt' ),
-		'USDT_ERC20'   => array( 'USDT', 'Ethereum', 'usdt' ),
-		'USDT_POLYGON' => array( 'USDT', 'Polygon', 'usdt' ),
-		'USDT_BSC'     => array( 'USDT', 'BNB Chain', 'usdt' ),
-		'USDT_AVAX'    => array( 'USDT', 'Avalanche', 'usdt' ),
-		'USDT_BASE'    => array( 'USDT', 'Base', 'usdt' ),
-		'USDC_ERC20'   => array( 'USDC', 'Ethereum', 'usdc' ),
-		'USDC_POLYGON' => array( 'USDC', 'Polygon', 'usdc' ),
-		'USDC_AVAX'    => array( 'USDC', 'Avalanche', 'usdc' ),
-		'USDC_SOL'     => array( 'USDC', 'Solana', 'usdc' ),
-	);
+	/** Where the core bundle keeps its coin icons, relative to the plugin root. */
+	public const ICON_DIR = 'lib/liddie-core/assets/coins/';
 
 	/**
 	 * Whether a value is a known Liddie ticker.
@@ -55,56 +30,35 @@ final class Currencies {
 	 * @param string $ticker Candidate ticker.
 	 */
 	public static function is_ticker( string $ticker ): bool {
-		return array_key_exists( $ticker, self::CATALOG );
+		return Terms::isTicker( $ticker );
 	}
 
 	/**
-	 * Every known ticker, in catalog order.
+	 * Every known ticker, in the order of the Liddie currency registry.
 	 *
 	 * @return list<string>
 	 */
 	public static function tickers(): array {
-		return array_keys( self::CATALOG );
+		return Terms::tickers();
 	}
 
 	/**
-	 * Display name, for example "USDT (TRON)" or "Bitcoin".
+	 * Display name, for example "USDT (Tron)" or "BTC (Bitcoin)".
 	 *
 	 * @param string $ticker Ticker.
 	 */
 	public static function label( string $ticker ): string {
-		$entry = self::CATALOG[ $ticker ] ?? null;
-		if ( null === $entry ) {
-			return $ticker;
-		}
-		return null === $entry[1] ? $entry[0] : $entry[0] . ' (' . $entry[1] . ')';
+		return Terms::displayName( $ticker );
 	}
 
 	/**
-	 * Coin name without the network, for example "USDT".
+	 * Icon path relative to the plugin root, or null for an unknown ticker.
 	 *
 	 * @param string $ticker Ticker.
 	 */
-	public static function coin( string $ticker ): string {
-		return self::CATALOG[ $ticker ][0] ?? $ticker;
-	}
-
-	/**
-	 * Network name, or null for a coin on its own chain.
-	 *
-	 * @param string $ticker Ticker.
-	 */
-	public static function network( string $ticker ): ?string {
-		return self::CATALOG[ $ticker ][1] ?? null;
-	}
-
-	/**
-	 * Icon path relative to the plugin root.
-	 *
-	 * @param string $ticker Ticker.
-	 */
-	public static function icon_path( string $ticker ): string {
-		return 'assets/images/coins/' . ( self::CATALOG[ $ticker ][2] ?? 'generic' ) . '.svg';
+	public static function icon_path( string $ticker ): ?string {
+		$file = Terms::iconFile( $ticker );
+		return null === $file ? null : self::ICON_DIR . $file;
 	}
 
 	/**
@@ -114,8 +68,8 @@ final class Currencies {
 	 */
 	public static function options(): array {
 		$options = array();
-		foreach ( array_keys( self::CATALOG ) as $ticker ) {
-			$options[ $ticker ] = self::label( $ticker );
+		foreach ( Terms::tickers() as $ticker ) {
+			$options[ $ticker ] = Terms::displayName( $ticker );
 		}
 		return $options;
 	}

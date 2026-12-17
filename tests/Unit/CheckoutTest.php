@@ -18,7 +18,8 @@ use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Store\OrderRepository;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\OrderState;
-use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumCheck;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\CustomerMessages;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreationFailed;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -71,10 +72,36 @@ final class CheckoutTest extends TestCase {
 	}
 
 	/**
-	 * Status of a total against the threshold of a published USD minimum.
+	 * Queues the public minimum orders list (USD), as Liddie publishes it.
+	 *
+	 * @param array<string, int|float|string> $minimums Ticker => USD minimum.
 	 */
-	private static function status_of( string $currency, string $total, ?string $minimum_usd, ?string $ticker = 'BTC' ): string {
-		return Minimums::status( Minimums::threshold( $currency, $minimum_usd, $ticker ), $total, $currency );
+	private static function publish( array $minimums ): void {
+		$rows = array();
+		foreach ( $minimums as $ticker => $usd ) {
+			$rows[] = array( 'currency' => $ticker, 'minAmountUsd' => $usd );
+		}
+		Wp::$http_answers[] = array(
+			'response' => array( 'code' => 200 ),
+			'body'     => (string) json_encode( array( 'ok' => true, 'data' => $rows ) ),
+		);
+	}
+
+	/** The sandbox list (2026-12-17). */
+	private static function publish_sandbox(): void {
+		self::publish( array( 'BTC' => 25, 'USDT_TRC20' => 25, 'LTC' => 5, 'ETH' => 10 ) );
+	}
+
+	/**
+	 * The hint of one accepted coin for a total, read through the checkout path.
+	 */
+	private static function hint_for( string $ticker, string $total ): \LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumHint {
+		foreach ( CurrencyPicker::choices() as $choice ) {
+			if ( $choice['ticker'] === $ticker ) {
+				return CurrencyPicker::hint( $choice, $total );
+			}
+		}
+		self::fail( 'not accepted: ' . $ticker );
 	}
 
 	/**
@@ -84,48 +111,72 @@ final class CheckoutTest extends TestCase {
 		return new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, $usd, true, $amount, $currency );
 	}
 
-	public function test_a_usd_store_compares_the_usd_minimum_exactly(): void {
-		self::assertSame( MinimumCheck::BELOW, self::status_of( 'USD', '3.00', '25' ) );
-		self::assertSame( MinimumCheck::BELOW, self::status_of( 'USD', '24.99', '25' ) );
-		self::assertSame( MinimumCheck::MET, self::status_of( 'USD', '25.00', '25' ) );
-		self::assertSame( MinimumCheck::UNKNOWN, self::status_of( 'USD', '1.00', null ), 'an unknown minimum never hides a currency' );
-		self::assertSame( MinimumCheck::UNKNOWN, self::status_of( 'USD', '-1', '25' ) );
-		self::assertSame( MinimumCheck::UNKNOWN, self::status_of( 'GBP', '1.00', '25' ), 'a currency without a figure is never compared' );
-		self::assertSame( '25.00', Minimums::threshold( 'USD', '25', 'BTC' )['amount'] );
+	public function test_the_checkout_reads_the_core_prefetch_once_without_the_api_key(): void {
+		self::accept( 'LTC', 'BTC', 'ETH' );
+		Wp::$options[ GatewayOptions::CREDENTIALS_OPTION ] = array( 'api_key' => 'lid_test_FAKE0123456789', 'webhook_secret' => '' );
+		self::publish_sandbox();
+
+		$choices = CurrencyPicker::choices();
+		CurrencyPicker::choices();
+
+		self::assertCount( 3, $choices );
+		self::assertCount( 1, Wp::$http_requests, 'one read for every coin, then the cache' );
+		self::assertStringEndsWith( '/api/v1/min-orders', Wp::$http_requests[0]['url'] );
+		$headers = Wp::$http_requests[0]['args']['headers'] ?? array();
+		self::assertIsArray( $headers );
+		self::assertArrayNotHasKey( 'Authorization', $headers );
+		self::assertArrayNotHasKey( 'X-API-Key', $headers );
+		self::assertStringNotContainsString( 'lid_test_', (string) json_encode( Wp::$http_requests ) );
 	}
 
-	public function test_a_eur_store_never_shows_a_usd_figure(): void {
-		// Nothing learned yet: no amount at all, and only the certain band disables.
-		$threshold = Minimums::threshold( 'EUR', '25', 'BTC' );
-		self::assertNull( $threshold['amount'] );
-		self::assertSame( MinimumCheck::BELOW, Minimums::status( $threshold, '3.00', 'EUR' ) );
-		self::assertSame( MinimumCheck::MET, Minimums::status( $threshold, '22.00', 'EUR' ), 'inside the band: selectable, nothing claimed' );
-		self::assertSame( 'Below the minimum', CurrencyPicker::hint_text( $threshold, MinimumCheck::BELOW ) );
-		self::assertNull( CurrencyPicker::hint_text( $threshold, MinimumCheck::MET ) );
+	public function test_a_usd_store_disables_a_coin_below_its_published_minimum_before_the_click(): void {
+		self::accept( 'LTC', 'BTC' );
+		Wp::$options['woocommerce_currency'] = 'USD';
+		self::publish_sandbox();
+
+		$btc = self::hint_for( 'BTC', '22.00' );
+		self::assertTrue( $btc->isDisabled() );
+		self::assertSame( 'Minimum 25.00 USD', CurrencyPicker::hint_text( $btc ) );
+		self::assertFalse( self::hint_for( 'BTC', '25.00' )->isDisabled(), 'the boundary is inclusive, like the API' );
+		self::assertFalse( self::hint_for( 'LTC', '22.00' )->isDisabled() );
+		self::assertNull( CurrencyPicker::hint_text( self::hint_for( 'LTC', '22.00' ) ) );
 	}
 
-	public function test_a_minimum_liddie_stated_in_eur_is_shown_and_disables_exactly(): void {
-		Minimums::learn( self::btc_refusal(), 'BTC' );
+	public function test_a_eur_store_shows_no_usd_figure_and_disables_only_what_the_band_proves(): void {
+		self::accept( 'LTC', 'BTC' );
+		self::publish_sandbox();
 
-		$threshold = Minimums::threshold( 'EUR', '25', 'BTC' );
-		self::assertSame( '23.00', $threshold['amount'] );
-		self::assertSame( MinimumCheck::BELOW, Minimums::status( $threshold, '22.00', 'EUR' ), 'the reported 22 EUR cart is disabled for Bitcoin' );
-		self::assertSame( MinimumCheck::BELOW, Minimums::status( $threshold, '22.99', 'EUR' ) );
-		self::assertSame( MinimumCheck::MET, Minimums::status( $threshold, '23.00', 'EUR' ), 'the boundary is inclusive, like the API' );
-		self::assertSame( 'Minimum 23.00 EUR', CurrencyPicker::hint_text( $threshold, MinimumCheck::BELOW ) );
+		$btc = self::hint_for( 'BTC', '22.00' );
+		self::assertFalse( $btc->isDisabled(), 'fresh cache: 22 EUR in BTC stays selectable (the API refusal is the final word)' );
+		self::assertNull( CurrencyPicker::hint_text( $btc ) );
+		$tiny = self::hint_for( 'BTC', '3.00' );
+		self::assertTrue( $tiny->isDisabled() );
+		self::assertSame( 'Unavailable', CurrencyPicker::hint_text( $tiny ), 'disabled without a figure in EUR: no USD amount' );
 	}
 
-	public function test_the_rate_learned_from_one_refusal_converts_the_other_minimums(): void {
-		// LTC refused at 4.50 EUR: 4.60 EUR = 5 USD, so 0.92 EUR per USD.
+	public function test_one_learned_refusal_disables_btc_at_22_eur_with_its_eur_figure(): void {
+		self::accept( 'LTC', 'BTC', 'ETH' );
+		self::publish_sandbox();
+		// LTC refused at 4.50 EUR: 4.60 EUR = 5 USD.
 		Minimums::learn( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '5', true, '4.6', 'EUR' ), 'LTC' );
 
-		$usdt = Minimums::threshold( 'EUR', '25', 'USDT_TRC20' );
-		self::assertSame( '23.00', $usdt['amount'] );
-		self::assertSame( MinimumCheck::BELOW, Minimums::status( $usdt, '22.00', 'EUR' ) );
-		self::assertSame( MinimumCheck::UNCERTAIN, Minimums::status( $usdt, '22.80', 'EUR' ), 'a converted figure keeps a margin: hint, not disabled' );
-		self::assertSame( MinimumCheck::MET, Minimums::status( $usdt, '30.00', 'EUR' ) );
-		self::assertSame( '9.20', Minimums::threshold( 'EUR', '10', 'ETH' )['amount'] );
-		self::assertSame( '4.60', Minimums::threshold( 'EUR', '5', 'LTC' )['amount'] );
+		$btc = self::hint_for( 'BTC', '22.00' );
+		self::assertTrue( $btc->isDisabled() );
+		self::assertSame( 'Minimum 23.00 EUR', CurrencyPicker::hint_text( $btc ) );
+		$eth = self::hint_for( 'ETH', '8.41' );
+		self::assertTrue( $eth->isDisabled() );
+		self::assertSame( 'Minimum 9.20 EUR', CurrencyPicker::hint_text( $eth ) );
+		self::assertSame( 'Minimum 4.60 EUR', CurrencyPicker::hint_text( self::hint_for( 'LTC', '4.50' ) ) );
+		self::assertNull( CurrencyPicker::hint_text( self::hint_for( 'BTC', '30.00' ) ) );
+	}
+
+	public function test_a_minimum_liddie_stated_in_eur_is_exact(): void {
+		self::accept( 'LTC', 'BTC' );
+		self::publish_sandbox();
+		Minimums::learn( self::btc_refusal(), 'BTC' );
+
+		self::assertTrue( self::hint_for( 'BTC', '22.99' )->isDisabled() );
+		self::assertFalse( self::hint_for( 'BTC', '23.00' )->isDisabled() );
 	}
 
 	/** @return iterable<string, array{PaymentCreationFailed}> */
@@ -138,35 +189,52 @@ final class CheckoutTest extends TestCase {
 
 	#[DataProvider( 'unusable_refusals' )]
 	public function test_a_refusal_without_usable_figures_teaches_no_rate( PaymentCreationFailed $failure ): void {
+		self::accept( 'LTC', 'ETH' );
+		self::publish_sandbox();
 		Minimums::learn( $failure, null );
-		self::assertNull( Minimums::threshold( 'EUR', '10', 'ETH' )['amount'] );
+		self::assertNull( self::hint_for( 'ETH', '8.00' )->amount );
 	}
 
-	public function test_a_stated_minimum_is_kept_per_ticker_and_currency(): void {
-		Minimums::learn( self::btc_refusal(), 'BTC' );
-		self::assertNull( Minimums::threshold( 'USD', null, 'BTC' )['amount'], 'a EUR figure is never used for a USD store' );
-		self::assertSame( '23.00', Minimums::threshold( 'EUR', null, 'BTC' )['amount'] );
+	/** @return iterable<string, array{array<string, mixed>|\WP_Error}> */
+	public static function lying_lists(): iterable {
+		yield 'network error' => array( new \WP_Error( 'http_request_failed', 'timeout' ) );
+		yield 'edge challenge' => array( array( 'response' => array( 'code' => 403 ), 'body' => '<html>challenge</html>' ) );
+		yield 'not a list' => array( array( 'response' => array( 'code' => 200 ), 'body' => '{"ok":true,"data":{"currency":"BTC"}}' ) );
+		yield 'absurd figure' => array( array( 'response' => array( 'code' => 200 ), 'body' => '{"ok":true,"data":[{"currency":"BTC","minAmountUsd":1e12}]}' ) );
 	}
 
-	public function test_the_minimum_list_parser_drops_lying_rows(): void {
-		$raw = (string) json_encode(
+	/**
+	 * @param array<string, mixed>|\WP_Error $answer
+	 */
+	#[DataProvider( 'lying_lists' )]
+	public function test_a_list_that_cannot_be_trusted_never_disables_a_coin( array|\WP_Error $answer ): void {
+		self::accept( 'LTC', 'BTC' );
+		Wp::$options['woocommerce_currency'] = 'USD';
+		Wp::$http_answers[]                  = $answer;
+
+		self::assertFalse( self::hint_for( 'BTC', '1.00' )->isDisabled() );
+		self::assertNull( CurrencyPicker::hint_text( self::hint_for( 'BTC', '1.00' ) ) );
+		self::assertCount( 1, Wp::$http_requests, 'a failed read backs off instead of reading on every render' );
+	}
+
+	public function test_the_blocks_script_gets_minor_unit_thresholds_and_no_usd_figure_in_a_eur_store(): void {
+		self::accept( 'LTC', 'BTC' );
+		self::publish_sandbox();
+
+		$choices = CurrencyPicker::script_choices();
+		self::assertSame( 'BTC', $choices[1]['ticker'] );
+		self::assertSame( 'BTC (Bitcoin)', $choices[1]['label'] );
+		self::assertStringEndsWith( 'lib/liddie-core/assets/coins/btc.svg', $choices[1]['icon'] );
+		self::assertSame(
 			array(
-				'ok'   => true,
-				'data' => array(
-					array( 'currency' => 'USDT_TRC20', 'minAmountUsd' => 25 ),
-					array( 'currency' => 'LTC', 'minAmountUsd' => 4.5 ),
-					array( 'currency' => 'BTC', 'minAmountUsd' => '25' ),
-					array( 'currency' => 'ETH', 'minAmountUsd' => -1 ),
-					array( 'currency' => 'DOGE', 'minAmountUsd' => 0 ),
-					array( 'currency' => '<b>x</b>', 'minAmountUsd' => 1 ),
-					array( 'currency' => 'SOL' ),
-					'garbage',
-				),
-			)
+				'amount'     => null,
+				'currency'   => 'EUR',
+				'decimals'   => 2,
+				'belowUnits' => 1563,
+				'hintUnits'  => null,
+			),
+			$choices[1]['minimum']
 		);
-		self::assertSame( array( 'USDT_TRC20' => '25', 'LTC' => '4.5' ), Minimums::parse_list( $raw ) );
-		self::assertSame( array(), Minimums::parse_list( '<html>challenge</html>' ) );
-		self::assertSame( array(), Minimums::parse_list( '{"ok":true,"data":{"currency":"BTC"}}' ) );
 	}
 
 	public function test_return_page_tells_awaiting_partial_and_confirming_apart(): void {
@@ -177,8 +245,8 @@ final class CheckoutTest extends TestCase {
 		self::assertSame( ReturnPage::CONFIRMING, ReturnPage::stage_of( 'SWEEPING' ) );
 		self::assertSame( ReturnPage::CHECKING, ReturnPage::stage_of( '' ) );
 		self::assertSame( ReturnPage::CHECKING, ReturnPage::stage_of( '<script>' ) );
-		self::assertStringContainsString( 'not received your payment yet', ReturnPage::processing_text( ReturnPage::AWAITING, false ) );
-		self::assertStringContainsString( 'part of your payment', ReturnPage::processing_text( ReturnPage::PARTIAL, false ) );
+		self::assertSame( CustomerMessages::STATUS_AWAITING_PAYMENT, ReturnPage::processing_text( ReturnPage::AWAITING, true ) );
+		self::assertSame( CustomerMessages::STATUS_PARTIALLY_PAID, ReturnPage::processing_text( ReturnPage::PARTIAL, false ) );
 		self::assertStringContainsString( 'being confirmed', ReturnPage::processing_text( ReturnPage::CONFIRMING, true ) );
 	}
 
@@ -190,13 +258,13 @@ final class CheckoutTest extends TestCase {
 		self::assertNull( ReturnPage::subtract( '1e3', '1' ) );
 		self::assertNull( ReturnPage::subtract( '', '0' ) );
 		self::assertSame(
-			'We received 0.28767097 of 0.57534194 LTC. Send the remaining 0.28767097 LTC from the payment page to complete your order.',
+			CustomerMessages::STATUS_PARTIALLY_PAID . ' Received: 0.28767097 of 0.57534194 USDT. Remaining: 0.28767097 USDT.',
 			ReturnPage::partial_text(
 				array(
 					'received' => '0.28767097',
 					'invoiced' => '0.57534194',
 					'due'      => '0.28767097',
-					'unit'     => 'LTC',
+					'unit'     => 'USDT_POLYGON',
 				)
 			)
 		);
@@ -214,15 +282,19 @@ final class CheckoutTest extends TestCase {
 	}
 
 	public function test_return_page_heading_says_what_happened_to_the_payment(): void {
-		self::assertSame( 'Payment expired', ReturnPage::title_for( CustomerStatus::Expired, ReturnPage::CHECKING ) );
-		self::assertSame( 'Payment cancelled', ReturnPage::title_for( CustomerStatus::Cancelled, ReturnPage::CHECKING ) );
-		self::assertSame( 'Partially paid', ReturnPage::title_for( CustomerStatus::Processing, ReturnPage::PARTIAL ) );
-		self::assertSame( 'Awaiting payment', ReturnPage::title_for( CustomerStatus::Processing, ReturnPage::AWAITING ) );
+		// The status words of the core term table, one per state.
+		self::assertSame( Terms::STATUS_EXPIRED, ReturnPage::title_for( CustomerStatus::Expired, ReturnPage::CHECKING ) );
+		self::assertSame( Terms::STATUS_CANCELLED, ReturnPage::title_for( CustomerStatus::Cancelled, ReturnPage::CHECKING ) );
+		self::assertSame( Terms::STATUS_PARTIALLY_PAID, ReturnPage::title_for( CustomerStatus::Processing, ReturnPage::PARTIAL ) );
+		self::assertSame( Terms::STATUS_AWAITING_PAYMENT, ReturnPage::title_for( CustomerStatus::Processing, ReturnPage::AWAITING ) );
+		self::assertSame( Terms::STATUS_CONFIRMING, ReturnPage::title_for( CustomerStatus::Processing, ReturnPage::CONFIRMING ) );
+		self::assertSame( Terms::STATUS_UNDER_REVIEW, ReturnPage::title_for( CustomerStatus::UnderReview, ReturnPage::CHECKING ) );
 		self::assertNull( ReturnPage::title_for( CustomerStatus::Paid, ReturnPage::CHECKING ), 'a paid order keeps "Order received"' );
 	}
 
-	public function test_return_page_reloads_only_while_confirming_and_at_most_the_cap(): void {
-		self::assertFalse( ReturnPage::should_refresh( ReturnPage::AWAITING, 0 ), 'nothing paid: no reload loop spending the API budget' );
+	public function test_return_page_reloads_until_the_payment_arrives_and_at_most_the_cap(): void {
+		self::assertTrue( ReturnPage::should_refresh( ReturnPage::AWAITING, 0 ), 'the awaiting sentence promises the page updates when the payment arrives' );
+		self::assertFalse( ReturnPage::should_refresh( ReturnPage::AWAITING, ReturnPage::MAX_REFRESHES ) );
 		self::assertFalse( ReturnPage::should_refresh( ReturnPage::PARTIAL, 0 ) );
 		self::assertTrue( ReturnPage::should_refresh( ReturnPage::CONFIRMING, 0 ) );
 		self::assertTrue( ReturnPage::should_refresh( ReturnPage::CHECKING, ReturnPage::MAX_REFRESHES - 1 ) );
@@ -244,9 +316,11 @@ final class CheckoutTest extends TestCase {
 		foreach ( Currencies::tickers() as $ticker ) {
 			self::assertTrue( Currencies::is_ticker( $ticker ) );
 			self::assertNotSame( '', Currencies::label( $ticker ) );
+			self::assertSame( Terms::displayName( $ticker ), Currencies::label( $ticker ) );
 			self::assertFileExists( dirname( __DIR__, 2 ) . '/' . Currencies::icon_path( $ticker ), $ticker );
 		}
-		self::assertSame( 'USDT (TRON)', Currencies::label( 'USDT_TRC20' ) );
+		self::assertSame( 'USDT (Tron)', Currencies::label( 'USDT_TRC20' ) );
+		self::assertNull( Currencies::icon_path( 'FAKECOIN' ) );
 		self::assertFalse( Currencies::is_ticker( 'usdt_trc20' ) );
 	}
 

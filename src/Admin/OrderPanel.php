@@ -10,13 +10,15 @@ declare(strict_types=1);
 namespace Liddie\WooCommerce\Admin;
 
 use Liddie\WooCommerce\Checkout\Currencies;
-use Liddie\WooCommerce\Checkout\Minimums;
 use Liddie\WooCommerce\Checkout\ReturnPage;
 use Liddie\WooCommerce\CoreFactory;
+use Liddie\WooCommerce\I18n\Messages;
 use Liddie\WooCommerce\Plugin;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Store\OrderRepository;
 use LiddieWooCommerce\Vendor\Liddie\LiddieClient;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PublishedMinimums;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -138,11 +140,12 @@ final class OrderPanel {
 		};
 		$p     = $scale( $part );
 		$w     = $scale( $whole );
-		$cents = Minimums::to_cents( $total, false );
+		$cents = PublishedMinimums::toUnits( $total, 2, false );
 		if ( null === $p || null === $w || null === $cents || $w <= 0 || $p > $w ) {
 			return null;
 		}
-		return Minimums::cents_text( (int) floor( $p / $w * $cents ) );
+		$share = (int) floor( $p / $w * $cents );
+		return intdiv( $share, 100 ) . '.' . str_pad( (string) ( $share % 100 ), 2, '0', STR_PAD_LEFT );
 	}
 
 	/**
@@ -191,10 +194,10 @@ final class OrderPanel {
 		$status = CoreFactory::core()->returnHandler()->handle( (string) $order->get_id() );
 		$order->add_order_note(
 			sprintf(
-				/* translators: 1: name of the shop manager; 2: result code, for example paid or processing */
+				/* translators: 1: name of the shop manager; 2: status word, for example Paid or Confirming */
 				__( 'Liddie payment checked by %1$s: %2$s.', 'liddie-for-woocommerce' ),
 				wp_get_current_user()->display_name,
-				$status->value
+				Messages::status_label( $status )
 			)
 		);
 	}
@@ -242,23 +245,27 @@ final class OrderPanel {
 	}
 
 	/**
-	 * Readable Liddie status.
+	 * The status word of the term table for a Liddie payment status: the same mapping as the
+	 * core's (CustomerStatus::fromOutcome() for the open states), so the order screen, the
+	 * order notes and the return page use one word per state. A status the plugin does not
+	 * know is shown as Liddie sent it.
 	 *
 	 * @param string $status Liddie status code.
 	 */
-	private static function status_label( string $status ): string {
-		return match ( $status ) {
-			'AWAITING_CURRENCY' => __( 'Waiting for the payer to choose a currency', 'liddie-for-woocommerce' ),
-			'WAITING' => __( 'Waiting for the payment', 'liddie-for-woocommerce' ),
-			'CONFIRMING', 'CONFIRMED' => __( 'Confirming on the network', 'liddie-for-woocommerce' ),
-			'PARTIALLY_PAID' => __( 'Partially paid', 'liddie-for-woocommerce' ),
-			'SENDING', 'SWEEP_QUEUED', 'SWEEPING' => __( 'Received, settling', 'liddie-for-woocommerce' ),
-			'SWEPT', 'FINISHED' => __( 'Settled', 'liddie-for-woocommerce' ),
-			'EXPIRED' => __( 'Expired', 'liddie-for-woocommerce' ),
-			'CANCELLED' => __( 'Cancelled', 'liddie-for-woocommerce' ),
-			'FAILED' => __( 'Failed', 'liddie-for-woocommerce' ),
-			default => $status,
+	public static function status_label( string $status ): string {
+		$state = match ( $status ) {
+			'AWAITING_CURRENCY', 'WAITING' => CustomerStatus::AwaitingPayment,
+			'PARTIALLY_PAID' => CustomerStatus::PartiallyPaid,
+			'CONFIRMING', 'CONFIRMED', 'SENDING', 'SWEEP_QUEUED', 'SWEEPING' => CustomerStatus::Processing,
+			'SWEPT', 'FINISHED' => CustomerStatus::Paid,
+			'EXPIRED' => CustomerStatus::Expired,
+			'CANCELLED' => CustomerStatus::Cancelled,
+			default => null,
 		};
+		if ( null !== $state ) {
+			return Messages::status_label( $state );
+		}
+		return 'FAILED' === $status ? __( 'Failed', 'liddie-for-woocommerce' ) : $status;
 	}
 
 	/**

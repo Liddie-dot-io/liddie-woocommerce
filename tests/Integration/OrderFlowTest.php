@@ -22,7 +22,6 @@ use Liddie\WooCommerce\Store\Schema;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Environment;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\CustomerMessages;
-use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumCheck;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreationFailed;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ConnectionStatus;
 
@@ -117,7 +116,7 @@ final class OrderFlowTest extends IntegrationCase {
 		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '25.00', 'USD' ), $notices[0]['notice'] );
 		self::assertSame( 'pending', self::fresh( $order )->get_status() );
 		$notes = implode( "\n", array_map( static fn ( $n ): string => (string) $n->content, wc_get_order_notes( array( 'order_id' => $order->get_id() ) ) ) );
-		self::assertStringContainsString( 'USDT (TRON) (minimum 25.00 USD)', $notes );
+		self::assertStringContainsString( 'USDT (Tron) (minimum 25.00 USD)', $notes );
 	}
 
 	public function test_a_coded_minimum_refusal_names_the_eur_minimum_liddie_stated(): void {
@@ -133,12 +132,14 @@ final class OrderFlowTest extends IntegrationCase {
 		self::assertStringNotContainsString( 'USD', (string) $notice );
 		self::assertNotContains( '/api/v1/min-orders/USDT_TRC20', array_column( $this->api->requests, 'path' ), 'the coded figures need no extra read' );
 		$notes = implode( "\n", array_map( static fn ( $n ): string => (string) $n->content, wc_get_order_notes( array( 'order_id' => $order->get_id() ) ) ) );
-		self::assertStringContainsString( 'USDT (TRON) (minimum 23.00 EUR)', $notes );
+		self::assertStringContainsString( 'USDT (Tron) (minimum 23.00 EUR)', $notes );
 		self::assertStringNotContainsString( 'USD)', $notes );
 		// The picker now shows the stated figure and disables the coin for this total.
-		$threshold = Minimums::threshold( 'EUR', '25', 'USDT_TRC20' );
-		self::assertSame( '23.00', $threshold['amount'] );
-		self::assertSame( MinimumCheck::BELOW, Minimums::status( $threshold, '22.00', 'EUR' ) );
+		$choice = array_values( array_filter( CurrencyPicker::choices(), static fn ( array $c ): bool => 'USDT_TRC20' === $c['ticker'] ) )[0] ?? null;
+		self::assertNotNull( $choice );
+		$hint = CurrencyPicker::hint( $choice, '22.00' );
+		self::assertTrue( $hint->isDisabled() );
+		self::assertSame( 'Minimum 23.00 EUR', CurrencyPicker::hint_text( $hint ) );
 	}
 
 	public function test_a_coded_minimum_in_another_currency_than_the_order_is_not_shown(): void {
@@ -165,13 +166,13 @@ final class OrderFlowTest extends IntegrationCase {
 
 		self::assertFalse( ( new Gateway() )->validate_fields() );
 		$notice = (string) ( wc_get_notices( 'error' )[0]['notice'] ?? '' );
-		self::assertSame( 'This order is below the minimum for crypto payments. Choose another payment method or add items to your order.', $notice );
+		self::assertSame( CustomerMessages::BELOW_MINIMUM, $notice );
 		wc_clear_notices();
 
 		// Once Liddie stated a minimum in EUR, the lowest one is named.
 		Minimums::learn( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '5', true, '4.6', 'EUR' ), 'LTC' );
 		self::assertSame( 'failure', ( new Gateway() )->process_payment( $order->get_id() )['result'] );
-		self::assertSame( 'This order is below the minimum for crypto payments (lowest minimum 4.60 EUR). Choose another payment method or add items to your order.', wc_get_notices( 'error' )[0]['notice'] ?? null );
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '4.60', 'EUR' ), wc_get_notices( 'error' )[0]['notice'] ?? null, 'the lowest minimum of the accepted coins' );
 		self::assertSame( array(), array_values( array_filter( array_column( $this->api->requests, 'path' ), static fn ( string $p ): bool => '/api/v1/payments' === $p ) ) );
 		set_query_var( 'order-pay', '' );
 	}
@@ -182,7 +183,7 @@ final class OrderFlowTest extends IntegrationCase {
 		unset( $_POST[ CurrencyPicker::FIELD ] );
 
 		self::assertFalse( ( new Gateway() )->validate_fields() );
-		self::assertSame( 'Choose the cryptocurrency you want to pay with.', wc_get_notices( 'error' )[0]['notice'] ?? null );
+		self::assertSame( 'Choose the coin you want to pay with.', wc_get_notices( 'error' )[0]['notice'] ?? null );
 		set_query_var( 'order-pay', '' );
 	}
 
@@ -204,7 +205,7 @@ final class OrderFlowTest extends IntegrationCase {
 		self::assertStringContainsString( 'The payment expired before it was completed.', $text );
 		self::assertStringContainsString( 'Pay for this order</a>', $text );
 		self::assertStringContainsString( esc_url( self::fresh( $order )->get_checkout_payment_url() ), $text );
-		self::assertSame( 'Payment expired', ReturnPage::page_title( 'Order received' ) );
+		self::assertSame( 'Expired', ReturnPage::page_title( 'Order received' ) );
 	}
 
 	public function test_a_bare_400_above_the_minimum_is_not_blamed_on_the_amount(): void {

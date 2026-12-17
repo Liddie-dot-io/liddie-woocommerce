@@ -16,6 +16,13 @@ use PHPUnit\Framework\TestCase;
 
 final class UninstallTest extends TestCase {
 
+	/**
+	 * A transient of the core's minimums cache, as TransientCache names it.
+	 */
+	private static function core_key( string $what ): string {
+		return 'liddie_wc_liddie_min_' . substr( hash( 'sha256', 'sandbox|' . self::STORE_ID . '|' . $what ), 0, 32 );
+	}
+
 	private const STORE_ID = 'st-0123456789abcdef01234567';
 
 	#[RunInSeparateProcess]
@@ -32,6 +39,9 @@ final class UninstallTest extends TestCase {
 			'liddie_wc_min_' . md5( $scope . 'LTC' ),
 			'liddie_wc_min_' . md5( $scope . 'BTC|EUR' ),
 			'liddie_wc_rate_' . md5( $scope . 'EUR' ),
+			self::core_key( 'list' ),
+			self::core_key( 'stated|BTC|EUR' ),
+			self::core_key( 'rate|EUR' ),
 			'liddie_wc_review_count',
 			'liddie_wc_display_currency_conflict',
 			'liddie_wc_settings_unusable',

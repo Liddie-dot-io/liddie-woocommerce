@@ -58,7 +58,7 @@ final class SettingsForm {
 				'title'       => __( 'Title', 'liddie-for-woocommerce' ),
 				'type'        => 'safe_text',
 				'description' => __( 'The name of the payment method at checkout.', 'liddie-for-woocommerce' ),
-				'default'     => __( 'Pay with crypto', 'liddie-for-woocommerce' ),
+				'default'     => Messages::method_title(),
 				'desc_tip'    => true,
 			),
 			'description'      => array(
@@ -66,7 +66,7 @@ final class SettingsForm {
 				'type'        => 'textarea',
 				'css'         => 'width: 400px; max-width: 100%;',
 				'description' => __( 'Shown under the title at checkout.', 'liddie-for-woocommerce' ),
-				'default'     => __( 'Pay with Bitcoin, USDT, USDC or another cryptocurrency.', 'liddie-for-woocommerce' ),
+				'default'     => Messages::method_description(),
 				'desc_tip'    => true,
 			),
 			'connection_title' => array(
