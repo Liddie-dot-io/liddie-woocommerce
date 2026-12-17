@@ -33,6 +33,14 @@ final class SettingsTest extends TestCase {
 		Wp::$options[ GatewayOptions::OPTION ]             = $values + array( 'enabled' => 'yes', 'environment' => 'sandbox' );
 	}
 
+	public function test_uninstall_keeps_the_store_id_so_a_reinstall_recognises_its_payments(): void {
+		self::configure();
+		GatewayOptions::delete_all();
+		self::assertSame( 'st-0123456789abcdef01234567', GatewayOptions::store_id() );
+		self::assertArrayNotHasKey( GatewayOptions::CREDENTIALS_OPTION, Wp::$options, 'the credentials are removed' );
+		self::assertArrayNotHasKey( GatewayOptions::OPTION, Wp::$options );
+	}
+
 	public function test_nothing_is_configured_before_the_first_save(): void {
 		self::assertNull( ( new OptionSettingsStore() )->load() );
 	}

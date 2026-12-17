@@ -162,11 +162,15 @@ final class GatewayOptions {
 	}
 
 	/**
-	 * Removes everything (uninstall only).
+	 * Removes the settings and the credentials (uninstall only).
+	 *
+	 * The store id is kept on purpose: it is not a secret, and every Liddie payment created by
+	 * this store carries it in its metadata. The orders it binds stay in the database after an
+	 * uninstall, so a reinstall must recognise their payments (a new id would leave every paid
+	 * in-flight order to manual review).
 	 */
 	public static function delete_all(): void {
 		delete_option( self::OPTION );
 		delete_option( self::CREDENTIALS_OPTION );
-		delete_option( self::STORE_ID_OPTION );
 	}
 }

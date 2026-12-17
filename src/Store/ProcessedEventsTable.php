@@ -42,6 +42,25 @@ final class ProcessedEventsTable implements ProcessedEvents {
 		return 1 === $inserted;
 	}
 
+	/** Keys older than this are dropped: webhook replays are refused by their timestamp long before. */
+	private const RETENTION_DAYS = 90;
+
+	/**
+	 * Drops keys older than the retention (scheduled), so the table does not grow without bound.
+	 */
+	public static function prune(): void {
+		$wpdb = Db::wpdb();
+		Db::affected(
+			$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table, prepared inline.
+				(string) $wpdb->prepare(
+					'DELETE FROM %i WHERE created_at < %s LIMIT 1000',
+					Schema::events_table(),
+					gmdate( 'Y-m-d H:i:s', time() - self::RETENTION_DAYS * DAY_IN_SECONDS )
+				)
+			)
+		);
+	}
+
 	/**
 	 * Removes a key whose note could not be written, so a retry writes it.
 	 *

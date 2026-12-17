@@ -122,7 +122,7 @@ final class Gateway extends \WC_Payment_Gateway {
 			if ( self::is_display_currency_conflict( $e ) ) {
 				AdminNotices::flag_display_currency_conflict( $order->get_currency() );
 			}
-			wc_add_notice( Messages::for_creation_failure( $e, $order->get_currency() ), 'error' );
+			wc_add_notice( Messages::for_creation_failure( $e ), 'error' );
 			return array( 'result' => 'failure' );
 		} catch ( \InvalidArgumentException $e ) {
 			CoreFactory::logger()->log( 'error', 'The store return URL is not a valid absolute URL', array( 'orderId' => (string) $order->get_id() ) );

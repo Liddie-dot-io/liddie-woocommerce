@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Liddie\WooCommerce\Store;
 
+use Liddie\WooCommerce\Admin\AdminNotices;
 use Liddie\WooCommerce\Plugin;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Order;
@@ -53,6 +54,36 @@ final class OrderRepository implements OrderStore {
 	/** At most this many candidate orders are loaded per reconcile pass. */
 	private const AWAITING_SCAN_LIMIT = 200;
 
+	/** Liddie statuses after which the payment takes no more money in the normal flow. */
+	public const CLOSED_STATUSES = array( 'EXPIRED', 'CANCELLED', 'FAILED' );
+
+	/**
+	 * A paid claim older than this whose order is still awaiting payment is a transition that
+	 * died half-way (fatal error, timeout, lost connection after the INSERT): the next read
+	 * takes it over and completes it.
+	 */
+	public const CLAIM_STALL_SECONDS = 300;
+
+	/** WooCommerce may cancel an unpaid Liddie order only after this many days (the reconcile lookback). */
+	private const CANCEL_UNPAID_AFTER_DAYS = 14;
+
+	/**
+	 * Orders the integration tests own; every other order is invisible to the reconcile scan.
+	 * Always null in production (see CoreFactory::use_test_doubles()).
+	 *
+	 * @var (\Closure(): list<int>)|null
+	 */
+	private readonly ?\Closure $scope;
+
+	/**
+	 * The order port.
+	 *
+	 * @param (\Closure(): list<int>)|null $scope Test-only order scope for the reconcile scan.
+	 */
+	public function __construct( ?\Closure $scope = null ) {
+		$this->scope = $scope;
+	}
+
 	/**
 	 * The core's view of the order.
 	 *
@@ -63,7 +94,8 @@ final class OrderRepository implements OrderStore {
 		if ( null === $order ) {
 			return null;
 		}
-		$paid_by = $this->paid_claim( $order->get_id() );
+		$claim   = $this->claim_row( $order->get_id() );
+		$paid_by = null === $claim || self::claim_stalled( $order->get_status(), $claim['paid_at'], time() ) ? null : $claim['payment_id'];
 		return new Order(
 			(string) $order->get_id(),
 			self::reference_for( $order ),
@@ -73,6 +105,18 @@ final class OrderRepository implements OrderStore {
 			$this->payment_ids( $order ),
 			$paid_by
 		);
+	}
+
+	/**
+	 * Whether a paid claim is a transition that died half-way: the order is still awaiting
+	 * payment long after the claim was written.
+	 *
+	 * @param string $wc_status WooCommerce status without the wc- prefix.
+	 * @param int    $paid_at   Claim time (Unix seconds).
+	 * @param int    $now       Current time (Unix seconds).
+	 */
+	public static function claim_stalled( string $wc_status, int $paid_at, int $now ): bool {
+		return in_array( $wc_status, self::PAYABLE_STATUSES, true ) && $now - $paid_at >= self::CLAIM_STALL_SECONDS;
 	}
 
 	/**
@@ -127,21 +171,84 @@ final class OrderRepository implements OrderStore {
 				)
 			)
 		);
-		if ( 1 !== $inserted ) {
-			return false; // Another request already marked this order as paid.
+		if ( 1 !== $inserted && ! $this->take_over_stalled_claim( $order->get_id(), $payment_id ) ) {
+			return false; // Another request already marked this order as paid (or is doing it now).
 		}
 		try {
 			$completed = $order->payment_complete( $payment_id );
 		} catch ( \Throwable $e ) {
+			if ( $this->is_now_paid( $order->get_id() ) ) {
+				return true; // The status change was saved; only a listener after it failed.
+			}
 			$this->release_claim( $order->get_id() );
 			throw $e;
 		}
-		if ( ! $completed ) {
+		if ( ! $completed && ! $this->is_now_paid( $order->get_id() ) ) {
 			// WooCommerce refused (the order left the payable states in the meantime).
 			$this->release_claim( $order->get_id() );
 			return false;
 		}
+		// payment_complete() also answers false when a 'woocommerce_payment_complete' listener
+		// threw AFTER the paid status was saved: the order is paid, so the claim stays.
 		return true;
+	}
+
+	/**
+	 * Takes over a stalled claim (see CLAIM_STALL_SECONDS) in ONE conditional UPDATE, so only
+	 * one of several concurrent recoveries wins it.
+	 *
+	 * @param int    $order_id   Order id (its status was checked as payable by the caller).
+	 * @param string $payment_id The payment that now pays the order.
+	 * @return bool True when this call took the claim over.
+	 */
+	private function take_over_stalled_claim( int $order_id, string $payment_id ): bool {
+		$wpdb = Db::wpdb();
+		$now  = time();
+		return 1 === Db::affected(
+			$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table, prepared inline; the compare-and-set must not be cached.
+				(string) $wpdb->prepare(
+					'UPDATE %i SET payment_id = %s, paid_at = %s WHERE order_id = %d AND paid_at <= %s',
+					Schema::paid_orders_table(),
+					$payment_id,
+					gmdate( 'Y-m-d H:i:s', $now ),
+					$order_id,
+					gmdate( 'Y-m-d H:i:s', $now - self::CLAIM_STALL_SECONDS )
+				)
+			)
+		);
+	}
+
+	/**
+	 * Whether the order, read again from storage, is in one of WooCommerce's paid statuses.
+	 *
+	 * @param int $order_id Order id.
+	 */
+	private function is_now_paid( int $order_id ): bool {
+		$fresh = wc_get_order( $order_id );
+		return $fresh instanceof \WC_Order && in_array( $fresh->get_status(), wc_get_is_paid_statuses(), true );
+	}
+
+	/**
+	 * Filter 'woocommerce_cancel_unpaid_order': WooCommerce's held-stock job cancels pending
+	 * orders after "Hold stock (minutes)", but a Liddie payment can settle long after that
+	 * (slow confirmations, a late deposit). A Liddie order with a payment that is not known to be
+	 * closed is therefore kept, until the reconcile lookback has passed.
+	 *
+	 * @param mixed $cancel Whether WooCommerce wants to cancel the order.
+	 * @param mixed $order  The order.
+	 */
+	public static function keep_open_liddie_order( $cancel, $order ): bool {
+		if ( true !== (bool) $cancel || ! $order instanceof \WC_Order || Plugin::GATEWAY_ID !== $order->get_payment_method() ) {
+			return (bool) $cancel;
+		}
+		if ( array() === ( new self() )->payment_ids( $order ) ) {
+			return true; // No payment was ever started: nothing can settle.
+		}
+		if ( in_array( self::meta_string( $order, self::META_STATUS ), self::CLOSED_STATUSES, true ) ) {
+			return true;
+		}
+		$created = $order->get_date_created();
+		return null !== $created && $created->getTimestamp() < time() - self::CANCEL_UNPAID_AFTER_DAYS * DAY_IN_SECONDS;
 	}
 
 	/**
@@ -158,6 +265,7 @@ final class OrderRepository implements OrderStore {
 		if ( 'yes' !== $order->get_meta( self::META_NEEDS_REVIEW ) ) {
 			$order->update_meta_data( self::META_NEEDS_REVIEW, 'yes' );
 			$order->save();
+			AdminNotices::forget_review_count();
 		}
 		if ( ! in_array( $order->get_status(), self::HOLDABLE_STATUSES, true ) ) {
 			return false;
@@ -188,9 +296,11 @@ final class OrderRepository implements OrderStore {
 	 * @return list<Order>
 	 */
 	public function findAwaitingPayment( \DateTimeImmutable $created_after, int $limit ): array { // phpcs:ignore WordPress.NamingConventions.ValidFunctionName.MethodNameInvalid -- Implements the core's OrderStore interface.
+		// Cancelled orders are scanned too: a payment that settles on an order cancelled by hand
+		// (or by another plugin) must raise the review flag, even when its webhook is lost.
 		$ids        = wc_get_orders(
 			array(
-				'status'         => self::PAYABLE_STATUSES,
+				'status'         => array_merge( self::PAYABLE_STATUSES, array( 'cancelled' ) ),
 				'payment_method' => Plugin::GATEWAY_ID,
 				'date_created'   => '>=' . $created_after->getTimestamp(),
 				'limit'          => self::AWAITING_SCAN_LIMIT,
@@ -205,10 +315,14 @@ final class OrderRepository implements OrderStore {
 				),
 			)
 		);
+		$scope      = null === $this->scope ? null : ( $this->scope )();
 		$candidates = array();
 		foreach ( is_array( $ids ) ? $ids : array() as $id ) {
 			$order = wc_get_order( $id );
-			if ( $order instanceof \WC_Order ) {
+			if ( ! $order instanceof \WC_Order || ( null !== $scope && ! in_array( $order->get_id(), $scope, true ) ) ) {
+				continue;
+			}
+			if ( self::worth_reading( $order ) ) {
 				$candidates[] = array( (int) self::meta_string( $order, self::META_CHECKED_AT ), $order );
 			}
 		}
@@ -224,6 +338,19 @@ final class OrderRepository implements OrderStore {
 			}
 		}
 		return $orders;
+	}
+
+	/**
+	 * Whether the reconcile should read the order: always when it awaits payment; a cancelled
+	 * order only while its last read payment could still settle and nobody was alerted yet.
+	 *
+	 * @param \WC_Order $order Candidate order.
+	 */
+	private static function worth_reading( \WC_Order $order ): bool {
+		if ( 'cancelled' !== $order->get_status() ) {
+			return true;
+		}
+		return ! self::needs_review( $order ) && ! in_array( self::meta_string( $order, self::META_STATUS ), self::CLOSED_STATUSES, true );
 	}
 
 	/**
@@ -316,13 +443,33 @@ final class OrderRepository implements OrderStore {
 	 * @param int $order_id Order id.
 	 */
 	public function paid_claim( int $order_id ): ?string {
-		$wpdb  = Db::wpdb();
-		$value = Db::text(
-			$wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table, prepared inline; the compare-and-set must not be cached.
-				(string) $wpdb->prepare( 'SELECT payment_id FROM %i WHERE order_id = %d', Schema::paid_orders_table(), $order_id )
-			)
+		return $this->claim_row( $order_id )['payment_id'] ?? null;
+	}
+
+	/**
+	 * The paid-orders row of an order: the payment id and the claim time.
+	 *
+	 * @param int $order_id Order id.
+	 * @return array{payment_id: string, paid_at: int}|null
+	 */
+	private function claim_row( int $order_id ): ?array {
+		$wpdb = Db::wpdb();
+		$row  = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table, prepared inline; the compare-and-set must not be cached.
+			(string) $wpdb->prepare( 'SELECT payment_id, paid_at FROM %i WHERE order_id = %d', Schema::paid_orders_table(), $order_id ),
+			ARRAY_A
 		);
-		return null !== $value && 1 === preg_match( '/^[0-9a-fA-F]{24}$/D', $value ) ? $value : null;
+		if ( ! is_array( $row ) ) {
+			return null;
+		}
+		$payment_id = Db::text( $row['payment_id'] ?? null );
+		$paid_at    = strtotime( ( Db::text( $row['paid_at'] ?? null ) ?? '' ) . ' UTC' );
+		if ( null === $payment_id || 1 !== preg_match( '/^[0-9a-fA-F]{24}$/D', $payment_id ) ) {
+			return null;
+		}
+		return array(
+			'payment_id' => $payment_id,
+			'paid_at'    => false === $paid_at ? 0 : $paid_at,
+		);
 	}
 
 	/**
@@ -334,13 +481,30 @@ final class OrderRepository implements OrderStore {
 	public function payment_ids( \WC_Order $order ): array {
 		$ids  = array();
 		$rows = $order->get_meta( self::META_PAYMENT_ID, false );
-		foreach ( is_array( $rows ) ? $rows : array() as $meta ) {
+		$rows = is_array( $rows ) ? array_values( $rows ) : array();
+		// Storage order is not guaranteed (HPOS returns meta rows in any order): attach order is
+		// the meta row id, ascending. Rows not saved yet (no id) come last, as the newest.
+		usort(
+			$rows,
+			static fn ( mixed $a, mixed $b ): int => self::meta_row_id( $a ) <=> self::meta_row_id( $b )
+		);
+		foreach ( $rows as $meta ) {
 			$value = $meta instanceof \WC_Meta_Data ? $meta->value : null;
 			if ( is_string( $value ) && 1 === preg_match( '/^[0-9a-fA-F]{24}$/D', $value ) && ! in_array( $value, $ids, true ) ) {
 				$ids[] = $value;
 			}
 		}
 		return $ids;
+	}
+
+	/**
+	 * Database id of a meta row, PHP_INT_MAX for one not saved yet.
+	 *
+	 * @param mixed $meta A WC_Meta_Data row.
+	 */
+	private static function meta_row_id( mixed $meta ): int {
+		$id = $meta instanceof \WC_Meta_Data ? ( $meta->get_data()['id'] ?? null ) : null;
+		return is_numeric( $id ) && (int) $id > 0 ? (int) $id : PHP_INT_MAX;
 	}
 
 	/**
@@ -371,6 +535,7 @@ final class OrderRepository implements OrderStore {
 	public static function clear_review( \WC_Order $order ): void {
 		$order->delete_meta_data( self::META_NEEDS_REVIEW );
 		$order->save();
+		AdminNotices::forget_review_count();
 	}
 
 	/**

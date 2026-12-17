@@ -19,6 +19,7 @@ final class WebhookResponse
     public const IGNORED = 'ignored';
     public const REJECTED = 'rejected';
     public const RETRY = 'retry';
+    public const DUPLICATE = 'duplicate';
 
     private function __construct(
         public readonly int $httpStatus,
@@ -36,6 +37,12 @@ final class WebhookResponse
     public static function ignored(): self
     {
         return new self(200, self::IGNORED);
+    }
+
+    /** An exact replay of a signed delivery that was already handled: acknowledged, nothing re-read. */
+    public static function duplicate(): self
+    {
+        return new self(200, self::DUPLICATE);
     }
 
     /** Signature, timestamp or body refused. */

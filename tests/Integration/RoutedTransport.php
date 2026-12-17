@@ -44,6 +44,10 @@ final class RoutedTransport implements Transport {
 		if ( 'POST' === $method && '/api/v1/payments' === $path ) {
 			return $this->create( (string) $body );
 		}
+		if ( 'POST' === $method && 1 === preg_match( '#^/api/v1/payments/([0-9a-f]{24})/cancel$#', $path, $m ) && isset( $this->payments[ $m[1] ] ) ) {
+			$this->payments[ $m[1] ]['status'] = 'CANCELLED';
+			return self::json( 200, $this->payments[ $m[1] ] );
+		}
 		if ( 'GET' === $method && 1 === preg_match( '#^/api/v1/payments/([0-9a-f]{24})$#', $path, $m ) ) {
 			return isset( $this->payments[ $m[1] ] )
 				? self::json( 200, $this->payments[ $m[1] ] )
@@ -78,7 +82,7 @@ final class RoutedTransport implements Transport {
 		$id                    = '6a' . bin2hex( random_bytes( 11 ) );
 		$payment               = array(
 			'_id'             => $id,
-			'status'          => 'PENDING',
+			'status'          => 'WAITING',
 			'currency'        => $body['currency'] ?? 'LTC',
 			'amount'          => 0.5,
 			'amountExact'     => '0.5',

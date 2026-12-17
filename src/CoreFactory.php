@@ -50,6 +50,13 @@ final class CoreFactory {
 	private static ?Clock $test_clock = null;
 
 	/**
+	 * Orders the integration tests own (never set in production).
+	 *
+	 * @var (\Closure(): list<int>)|null
+	 */
+	private static ?\Closure $test_order_scope = null;
+
+	/**
 	 * The core, optionally for a checkout in a currency the payer picked.
 	 *
 	 * @param string|null $pay_currency Ticker the payer picked at checkout, already validated.
@@ -79,7 +86,14 @@ final class CoreFactory {
 	 * The order port.
 	 */
 	public static function orders(): OrderRepository {
-		return new OrderRepository();
+		return new OrderRepository( self::$test_order_scope );
+	}
+
+	/**
+	 * The HTTP transport every Liddie request goes through (the test double in the tests).
+	 */
+	public static function transport(): Transport {
+		return ( self::transport_factory() )();
 	}
 
 	/**
@@ -95,14 +109,16 @@ final class CoreFactory {
 	 *
 	 * @param (\Closure(): Transport)|null $transport_factory Factory of fake transports, null to restore.
 	 * @param Clock|null                   $clock             Fake clock, null to restore.
+	 * @param (\Closure(): list<int>)|null $order_scope       Orders the reconcile may see, null to restore.
 	 * @throws \LogicException Outside the test suite.
 	 */
-	public static function use_test_doubles( ?\Closure $transport_factory, ?Clock $clock = null ): void {
+	public static function use_test_doubles( ?\Closure $transport_factory, ?Clock $clock = null, ?\Closure $order_scope = null ): void {
 		if ( ! defined( 'LIDDIE_WC_TESTING' ) || true !== LIDDIE_WC_TESTING ) {
 			throw new \LogicException( 'Test doubles are only available in the test suite' );
 		}
-		self::$test_transport = $transport_factory;
-		self::$test_clock     = $clock;
+		self::$test_transport   = $transport_factory;
+		self::$test_clock       = $clock;
+		self::$test_order_scope = $order_scope;
 	}
 
 	/**

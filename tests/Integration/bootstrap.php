@@ -1,9 +1,9 @@
 <?php
 /**
  * Integration bootstrap: loads the lab WordPress with the plugin active, then puts the
- * plugin into test mode (fake Liddie transport, fixture credentials). The lab's real
- * settings are kept in memory and written back when the run ends, so the lab instance
- * keeps working against the sandbox afterwards.
+ * plugin into test mode (fake Liddie transport, fixture credentials held in memory only).
+ * The lab's stored settings are never written, so the lab instance keeps working against
+ * the sandbox while the suite runs and after it.
  *
  * @package LiddieForWooCommerce
  */
@@ -33,5 +33,7 @@ if ( ! class_exists( \Liddie\WooCommerce\Plugin::class ) || ! function_exists( '
 	exit( 1 );
 }
 
-\Liddie\WooCommerce\Tests\Integration\IntegrationCase::snapshot_lab_settings();
-register_shutdown_function( array( \Liddie\WooCommerce\Tests\Integration\IntegrationCase::class, 'restore_lab_settings' ) );
+// The plugin's options are served from memory for the whole run (filters, never the
+// database), so a live checkout or webhook of the lab running at the same time keeps
+// seeing the real settings, and a killed run cannot leave fixture values behind.
+\Liddie\WooCommerce\Tests\Integration\IntegrationCase::isolate_plugin_options();

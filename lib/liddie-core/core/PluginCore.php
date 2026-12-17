@@ -44,7 +44,7 @@ final class PluginCore
     private function __construct(
         private readonly SettingsStore $settings,
         private readonly OrderStore $orders,
-        ProcessedEvents $events,
+        private readonly ProcessedEvents $events,
         Logger $logger,
         private readonly Clock $clock,
         private readonly ApiFactory $apiFactory,
@@ -82,7 +82,7 @@ final class PluginCore
 
     public function webhookHandler(): WebhookHandler
     {
-        return new WebhookHandler($this->settings, $this->orders, $this->apiFor, $this->applier, $this->logger, $this->clock);
+        return new WebhookHandler($this->settings, $this->orders, $this->apiFor, $this->applier, $this->logger, $this->clock, $this->events);
     }
 
     public function returnHandler(): ReturnHandler

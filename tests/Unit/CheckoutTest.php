@@ -12,6 +12,7 @@ namespace Liddie\WooCommerce\Tests\Unit;
 use Liddie\WooCommerce\Checkout\Currencies;
 use Liddie\WooCommerce\Checkout\CurrencyPicker;
 use Liddie\WooCommerce\Checkout\Minimums;
+use Liddie\WooCommerce\Checkout\ReturnPage;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Store\OrderRepository;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\OrderState;
@@ -64,14 +65,81 @@ final class CheckoutTest extends TestCase {
 		self::assertSame( 'woo-', GatewayOptions::order_prefix() );
 	}
 
-	public function test_is_below_only_decides_on_a_known_usd_minimum(): void {
+	public function test_is_below_decides_on_a_known_minimum_only(): void {
 		self::assertTrue( Minimums::is_below( 'USD', '3.00', '25' ) );
 		self::assertTrue( Minimums::is_below( 'usd', '24.99', '25' ) );
 		self::assertFalse( Minimums::is_below( 'USD', '25.00', '25' ) );
 		self::assertFalse( Minimums::is_below( 'USD', '30', '25' ) );
-		self::assertFalse( Minimums::is_below( 'EUR', '1.00', '25' ), 'a EUR total is never compared with a USD minimum' );
 		self::assertFalse( Minimums::is_below( 'USD', '1.00', null ), 'an unknown minimum never hides a currency' );
 		self::assertFalse( Minimums::is_below( 'USD', '-1', '25' ) );
+		self::assertFalse( Minimums::is_below( 'GBP', '1.00', '25' ), 'a currency without a band is never compared' );
+	}
+
+	public function test_a_eur_total_certainly_below_the_usd_minimum_is_disabled(): void {
+		// The reported case: USDT (TRON), minimum 25 USD, a 1 or 3 EUR cart. Even at 1.6 USD per EUR it is below.
+		self::assertTrue( Minimums::is_below( 'EUR', '1.00', '25' ) );
+		self::assertTrue( Minimums::is_below( 'EUR', '3.00', '25' ) );
+		self::assertTrue( Minimums::is_below( 'EUR', '15.00', '25' ) );
+		self::assertTrue( Minimums::shows_minimum( 'EUR', '3.00', '25' ) );
+	}
+
+	public function test_a_eur_total_inside_the_rate_band_shows_the_minimum_without_disabling(): void {
+		self::assertFalse( Minimums::is_below( 'EUR', '20.00', '25' ) );
+		self::assertTrue( Minimums::shows_minimum( 'EUR', '20.00', '25' ) );
+		self::assertFalse( Minimums::shows_minimum( 'EUR', '35.00', '25' ), 'certainly met: no hint' );
+		self::assertFalse( Minimums::shows_minimum( 'EUR', '3.00', null ) );
+	}
+
+	public function test_the_minimum_list_parser_drops_lying_rows(): void {
+		$raw = (string) json_encode(
+			array(
+				'ok'   => true,
+				'data' => array(
+					array( 'currency' => 'USDT_TRC20', 'minAmountUsd' => 25 ),
+					array( 'currency' => 'LTC', 'minAmountUsd' => 4.5 ),
+					array( 'currency' => 'BTC', 'minAmountUsd' => '25' ),
+					array( 'currency' => 'ETH', 'minAmountUsd' => -1 ),
+					array( 'currency' => 'DOGE', 'minAmountUsd' => 0 ),
+					array( 'currency' => '<b>x</b>', 'minAmountUsd' => 1 ),
+					array( 'currency' => 'SOL' ),
+					'garbage',
+				),
+			)
+		);
+		self::assertSame( array( 'USDT_TRC20' => '25', 'LTC' => '4.5' ), Minimums::parse_list( $raw ) );
+		self::assertSame( array(), Minimums::parse_list( '<html>challenge</html>' ) );
+		self::assertSame( array(), Minimums::parse_list( '{"ok":true,"data":{"currency":"BTC"}}' ) );
+	}
+
+	public function test_return_page_tells_awaiting_partial_and_confirming_apart(): void {
+		self::assertSame( ReturnPage::AWAITING, ReturnPage::stage_of( 'WAITING' ) );
+		self::assertSame( ReturnPage::AWAITING, ReturnPage::stage_of( 'AWAITING_CURRENCY' ) );
+		self::assertSame( ReturnPage::PARTIAL, ReturnPage::stage_of( 'PARTIALLY_PAID' ) );
+		self::assertSame( ReturnPage::CONFIRMING, ReturnPage::stage_of( 'CONFIRMING' ) );
+		self::assertSame( ReturnPage::CONFIRMING, ReturnPage::stage_of( 'SWEEPING' ) );
+		self::assertSame( ReturnPage::CHECKING, ReturnPage::stage_of( '' ) );
+		self::assertSame( ReturnPage::CHECKING, ReturnPage::stage_of( '<script>' ) );
+		self::assertStringContainsString( 'not received your payment yet', ReturnPage::processing_text( ReturnPage::AWAITING, false ) );
+		self::assertStringContainsString( 'part of your payment', ReturnPage::processing_text( ReturnPage::PARTIAL, false ) );
+		self::assertStringContainsString( 'being confirmed', ReturnPage::processing_text( ReturnPage::CONFIRMING, true ) );
+	}
+
+	public function test_return_page_reloads_only_while_confirming_and_at_most_the_cap(): void {
+		self::assertFalse( ReturnPage::should_refresh( ReturnPage::AWAITING, 0 ), 'nothing paid: no reload loop spending the API budget' );
+		self::assertFalse( ReturnPage::should_refresh( ReturnPage::PARTIAL, 0 ) );
+		self::assertTrue( ReturnPage::should_refresh( ReturnPage::CONFIRMING, 0 ) );
+		self::assertTrue( ReturnPage::should_refresh( ReturnPage::CHECKING, ReturnPage::MAX_REFRESHES - 1 ) );
+		self::assertFalse( ReturnPage::should_refresh( ReturnPage::CONFIRMING, ReturnPage::MAX_REFRESHES ) );
+		self::assertStringNotContainsString( 'will update', ReturnPage::processing_text( ReturnPage::CONFIRMING, false ), 'no promise of a reload once reloading stopped' );
+	}
+
+	public function test_a_stalled_claim_is_only_one_on_an_order_still_awaiting_payment(): void {
+		$now = 1_800_000_000;
+		self::assertTrue( OrderRepository::claim_stalled( 'pending', $now - OrderRepository::CLAIM_STALL_SECONDS, $now ) );
+		self::assertTrue( OrderRepository::claim_stalled( 'on-hold', $now - 3600, $now ) );
+		self::assertFalse( OrderRepository::claim_stalled( 'pending', $now - 10, $now ), 'a claim being completed right now is left alone' );
+		self::assertFalse( OrderRepository::claim_stalled( 'processing', $now - 3600, $now ) );
+		self::assertFalse( OrderRepository::claim_stalled( 'cancelled', $now - 3600, $now ) );
 	}
 
 	public function test_catalog_entries_have_labels_and_icons(): void {

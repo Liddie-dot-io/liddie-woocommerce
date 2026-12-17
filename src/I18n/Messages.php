@@ -27,10 +27,9 @@ final class Messages {
 	/**
 	 * What the payer sees when the payment could not be started.
 	 *
-	 * @param PaymentCreationFailed $failure        The core's failure.
-	 * @param string                $order_currency ISO currency of the order.
+	 * @param PaymentCreationFailed $failure The core's failure.
 	 */
-	public static function for_creation_failure( PaymentCreationFailed $failure, string $order_currency ): string {
+	public static function for_creation_failure( PaymentCreationFailed $failure ): string {
 		switch ( $failure->reason ) {
 			case PaymentCreationFailed::NOT_CONFIGURED:
 			case PaymentCreationFailed::CONFIGURATION:
@@ -43,8 +42,20 @@ final class Messages {
 			case PaymentCreationFailed::INVALID_AMOUNT:
 				return __( 'This order total cannot be paid with this payment method.', 'liddie-for-woocommerce' );
 			case PaymentCreationFailed::BELOW_MINIMUM:
+				// Liddie publishes minimums in USD; the figure is named in USD whatever the store
+				// currency. A code-less refusal of a total that is only possibly below (a EUR total
+				// inside the exchange-rate band) says "may be below".
 				$minimum = self::format_usd( $failure->minimumUsd );
-				if ( null !== $minimum && 'USD' === strtoupper( $order_currency ) ) {
+				if ( ! $failure->minimumCertain ) {
+					return null !== $minimum
+						? sprintf(
+							/* translators: %s: the minimum amount in US dollars, for example 25.00 */
+							__( 'This amount may be below the minimum for the selected payment method (%s USD). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
+							$minimum
+						)
+						: __( 'This amount may be below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
+				}
+				if ( null !== $minimum ) {
 					return sprintf(
 						/* translators: %s: the minimum amount in US dollars, for example 25.00 */
 						__( 'This amount is below the minimum for the selected payment method (%s USD). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),

@@ -9,7 +9,10 @@ declare(strict_types=1);
 
 namespace Liddie\WooCommerce\Reconcile;
 
+use Liddie\WooCommerce\Checkout\Minimums;
 use Liddie\WooCommerce\CoreFactory;
+use Liddie\WooCommerce\Settings\GatewayOptions;
+use Liddie\WooCommerce\Store\ProcessedEventsTable;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ReconcileReport;
 
 defined( 'ABSPATH' ) || exit;
@@ -60,6 +63,12 @@ final class Scheduler {
 	 */
 	public static function run_scheduled(): void {
 		self::run();
+		// Keeps the checkout's minimum cache warm, so a render never waits for Liddie.
+		$accepted = GatewayOptions::currencies();
+		if ( array() !== $accepted ) {
+			Minimums::refresh( $accepted );
+		}
+		ProcessedEventsTable::prune();
 	}
 
 	/**

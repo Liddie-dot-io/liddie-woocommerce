@@ -78,9 +78,14 @@ final class WebhookTest extends IntegrationCase {
 			)
 		);
 		$this->api->settle( $payment );
+		// This order never attached the payment: it only shares the order number of another store.
+		$fresh = self::fresh( $order );
+		$fresh->delete_meta_data( OrderRepository::META_PAYMENT_ID );
+		$fresh->save();
 
 		self::assertSame( 200, $this->deliver( self::finished( $payment ) )->get_status() );
 		self::assertSame( 'pending', self::fresh( $order )->get_status() );
+		self::assertFalse( OrderRepository::needs_review( self::fresh( $order ) ) );
 	}
 
 	public function test_a_production_delivery_is_ignored_in_sandbox_mode(): void {

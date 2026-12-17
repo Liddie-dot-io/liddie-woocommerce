@@ -16,6 +16,7 @@ use Liddie\WooCommerce\Checkout\BlocksSupport;
 use Liddie\WooCommerce\Checkout\ReturnPage;
 use Liddie\WooCommerce\Cli\Command;
 use Liddie\WooCommerce\Reconcile\Scheduler;
+use Liddie\WooCommerce\Store\OrderRepository;
 use Liddie\WooCommerce\Store\Schema;
 use Liddie\WooCommerce\Webhook\WebhookController;
 
@@ -46,6 +47,8 @@ final class Plugin {
 
 		add_filter( 'woocommerce_payment_gateways', array( self::class, 'register_gateway' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( LIDDIE_WC_FILE ), array( self::class, 'action_links' ) );
+		// WooCommerce's held-stock job must not cancel an order whose Liddie payment can still settle.
+		add_filter( 'woocommerce_cancel_unpaid_order', array( OrderRepository::class, 'keep_open_liddie_order' ), 10, 2 );
 
 		WebhookController::register();
 		ReturnPage::register();

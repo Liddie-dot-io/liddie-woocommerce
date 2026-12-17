@@ -42,15 +42,36 @@
 	};
 
 	/**
-	 * Whether a USD cart total is below a currency's minimum. Unknown minimums never disable.
+	 * Where a cart total stands against a currency's minimum (in USD), mirroring the plugin
+	 * core's MinimumAmountChecker::compare(): a USD total is compared exactly; a EUR total
+	 * through a deliberately wide band (1 EUR = 0.8 to 1.6 USD), so 'below' is only claimed
+	 * when it is certain. Unknown minimums or currencies never disable a choice.
 	 *
 	 * @param {Object}      choice Currency choice.
 	 * @param {Object|null} total  { cents, code }.
-	 * @return {boolean} Below.
+	 * @return {string} 'below', 'uncertain', 'met' or 'unknown'.
 	 */
-	const isBelow = ( choice, total ) => {
+	const minimumStatus = ( choice, total ) => {
 		const minimum = toCents( choice.minimumUsd );
-		return minimum !== null && total !== null && total.code === 'USD' && total.cents < minimum;
+		if ( minimum === null || total === null || ! Number.isFinite( total.cents ) ) {
+			return 'unknown';
+		}
+		if ( total.code === 'USD' ) {
+			return total.cents < minimum ? 'below' : 'met';
+		}
+		if ( total.code !== 'EUR' ) {
+			return 'unknown';
+		}
+		if ( total.cents * 16 < minimum * 10 ) {
+			return 'below';
+		}
+		return total.cents * 8 >= minimum * 10 ? 'met' : 'uncertain';
+	};
+
+	const isBelow = ( choice, total ) => minimumStatus( choice, total ) === 'below';
+	const showsMinimum = ( choice, total ) => {
+		const status = minimumStatus( choice, total );
+		return status === 'below' || status === 'uncertain';
 	};
 
 	const cartTotal = ( billing ) => {
@@ -98,7 +119,7 @@
 				el( 'span', { className: 'liddie-currency__name' }, choice.coin ),
 				choice.network ? el( 'span', { className: 'liddie-currency__network' }, choice.network ) : null
 			),
-			props.disabled && choice.minimumUsd
+			props.hint && choice.minimumUsd
 				? el(
 					'span',
 					{ className: 'liddie-currency__minimum' },
@@ -151,6 +172,7 @@
 							choice,
 							checked: choice.ticker === current,
 							disabled: isBelow( choice, total ),
+							hint: showsMinimum( choice, total ),
 							onSelect: setSelected,
 						} )
 					)
@@ -166,6 +188,16 @@
 					el( 'span', null, sprintf( __( 'You pay in %s.', 'liddie-for-woocommerce' ), currencies[ 0 ].label ) )
 				)
 			);
+			if ( enabled.length === 1 && showsMinimum( currencies[ 0 ], total ) ) {
+				children.push(
+					el(
+						'p',
+						{ key: 'm', className: 'liddie-currency__minimum' },
+						/* translators: %s: minimum amount in US dollars, for example 25.00 */
+						sprintf( __( 'Minimum %s USD', 'liddie-for-woocommerce' ), currencies[ 0 ].minimumUsd )
+					)
+				);
+			}
 		}
 		if ( currencies.length > 0 && enabled.length === 0 ) {
 			const only = currencies.length === 1 ? currencies[ 0 ].minimumUsd : null;

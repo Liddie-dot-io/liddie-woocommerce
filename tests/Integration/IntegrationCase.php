@@ -22,51 +22,70 @@ abstract class IntegrationCase extends TestCase {
 	protected const SECRET  = '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0';
 	protected const STORE   = 'st-itest0123456789abcdef0';
 
-	/** @var array<string, mixed> The lab's real option values, restored at the end. */
-	private static array $lab_options = array();
+	/** The plugin's options, served from memory by isolate_plugin_options(). */
+	private const ISOLATED_OPTIONS = array( GatewayOptions::OPTION, GatewayOptions::CREDENTIALS_OPTION, GatewayOptions::STORE_ID_OPTION );
+
+	/** @var array<string, mixed> Fixture values of the plugin's options for the current test. */
+	private static array $options = array();
+
+	/** @var array<string, string|null> The lab's stored option rows when the run started. */
+	private static array $lab_rows = array();
 
 	protected RoutedTransport $api;
 
 	/** @var list<int> Orders created by the test, deleted afterwards. */
 	private array $orders = array();
 
-	public static function snapshot_lab_settings(): void {
-		foreach ( array( GatewayOptions::OPTION, GatewayOptions::CREDENTIALS_OPTION, GatewayOptions::STORE_ID_OPTION ) as $name ) {
-			self::$lab_options[ $name ] = get_option( $name, null );
+	/**
+	 * Serves the plugin's options from memory: reads come from self::$options, writes land in
+	 * self::$options and never reach the database. Called once by the bootstrap.
+	 */
+	public static function isolate_plugin_options(): void {
+		foreach ( self::ISOLATED_OPTIONS as $name ) {
+			self::$lab_rows[ $name ] = self::stored_row( $name );
+			add_filter( 'pre_option_' . $name, static fn (): mixed => self::$options[ $name ] ?? array(), PHP_INT_MAX );
+			add_filter(
+				'pre_update_option_' . $name,
+				static function ( mixed $value, mixed $old ) use ( $name ): mixed {
+					self::$options[ $name ] = $value;
+					return $old; // Same as the stored value: update_option() writes nothing.
+				},
+				PHP_INT_MAX,
+				2
+			);
 		}
 	}
 
-	public static function restore_lab_settings(): void {
-		foreach ( self::$lab_options as $name => $value ) {
-			if ( null === $value ) {
-				delete_option( $name );
-			} else {
-				update_option( $name, $value, GatewayOptions::OPTION === $name ? null : false );
-			}
-		}
-		self::$lab_options = array();
+	/** The raw stored row of an option, bypassing every filter and cache. */
+	private static function stored_row( string $name ): ?string {
+		$wpdb  = $GLOBALS['wpdb'];
+		$value = $wpdb->get_var( (string) $wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $wpdb->options, $name ) );
+		return is_string( $value ) ? $value : null;
 	}
 
 	protected function setUp(): void {
-		update_option( GatewayOptions::STORE_ID_OPTION, self::STORE, false );
-		update_option( GatewayOptions::CREDENTIALS_OPTION, array( 'api_key' => self::API_KEY, 'webhook_secret' => self::SECRET ), false );
-		$settings = get_option( GatewayOptions::OPTION, array() );
-		update_option(
-			GatewayOptions::OPTION,
-			array_merge(
-				is_array( $settings ) ? $settings : array(),
-				array(
-					'enabled'      => 'yes',
-					'environment'  => 'sandbox',
-					'currencies'   => array( 'LTC', 'USDT_TRC20' ),
-					'order_prefix' => 'itest-',
-					'expires_in'   => '',
-				)
-			)
+		self::$options = array(
+			GatewayOptions::STORE_ID_OPTION    => self::STORE,
+			GatewayOptions::CREDENTIALS_OPTION => array( 'api_key' => self::API_KEY, 'webhook_secret' => self::SECRET ),
+			GatewayOptions::OPTION             => array(
+				'enabled'      => 'yes',
+				'title'        => 'Pay with crypto',
+				'environment'  => 'sandbox',
+				'currencies'   => array( 'LTC', 'USDT_TRC20' ),
+				'order_prefix' => 'itest-',
+				'expires_in'   => '',
+			),
 		);
-		$this->api = new RoutedTransport();
-		$api       = $this->api;
-		CoreFactory::use_test_doubles( static fn (): RoutedTransport => $api );
+		$this->api     = new RoutedTransport();
+		$api           = $this->api;
+		$orders        = &$this->orders;
+		CoreFactory::use_test_doubles(
+			static fn (): RoutedTransport => $api,
+			null,
+			static function () use ( &$orders ): array {
+				return $orders;
+			}
+		);
 	}
 
 	protected function tearDown(): void {
@@ -79,6 +98,16 @@ abstract class IntegrationCase extends TestCase {
 			$GLOBALS['wpdb']->delete( $GLOBALS['wpdb']->prefix . 'liddie_wc_paid_orders', array( 'order_id' => $id ) );
 		}
 		$this->orders = array();
+		foreach ( self::ISOLATED_OPTIONS as $name ) {
+			self::assertSame( self::$lab_rows[ $name ], self::stored_row( $name ), 'the lab setting ' . $name . ' must never be written by a test' );
+		}
+	}
+
+	/** Registers an order created outside order() (by a checkout) for cleanup and the reconcile scope. */
+	protected function own( int $order_id ): void {
+		if ( ! in_array( $order_id, $this->orders, true ) ) {
+			$this->orders[] = $order_id;
+		}
 	}
 
 	/**
@@ -107,7 +136,7 @@ abstract class IntegrationCase extends TestCase {
 		$this->api->payments[ $id ] = array_merge(
 			array(
 				'_id'             => $id,
-				'status'          => 'PENDING',
+				'status'          => 'WAITING',
 				'currency'        => 'LTC',
 				'amount'          => 0.5,
 				'amountExact'     => '0.5',

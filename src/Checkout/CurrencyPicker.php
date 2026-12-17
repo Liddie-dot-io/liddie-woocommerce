@@ -23,8 +23,9 @@ defined( 'ABSPATH' ) || exit;
  * - several: the payer picks one at checkout (classic radio list or the blocks component),
  *   and the choice is checked here against the merchant's list before anything is created.
  *
- * Each choice shows its minimum order (read from Liddie), and a choice whose minimum is
- * above a USD order total is disabled with that minimum, so a payer is told before paying,
+ * A choice whose minimum order (read from Liddie, in USD) is certainly above the order total
+ * is disabled with that minimum; a EUR total that may be below it (inside the core's
+ * exchange-rate band) shows the minimum without disabling. The payer is told before paying,
  * not after. The server-side refusal of a below-minimum payment stays the final word.
  */
 final class CurrencyPicker {
@@ -117,7 +118,7 @@ final class CurrencyPicker {
 			echo '<fieldset class="liddie-currencies"><legend class="liddie-currencies__legend">' . esc_html__( 'Choose a cryptocurrency', 'liddie-for-woocommerce' ) . '</legend>';
 			foreach ( $choices as $choice ) {
 				$below = Minimums::is_below( $currency, $total, $choice['minimumUsd'] );
-				self::render_choice( $choice, $below, $choice['ticker'] === $first_enabled );
+				self::render_choice( $choice, $below, Minimums::shows_minimum( $currency, $total, $choice['minimumUsd'] ), $choice['ticker'] === $first_enabled );
 			}
 			echo '</fieldset>';
 			if ( null === $first_enabled ) {
@@ -136,6 +137,8 @@ final class CurrencyPicker {
 			) . '</span></p>';
 			if ( Minimums::is_below( $currency, $total, $choice['minimumUsd'] ) ) {
 				echo '<p class="liddie-checkout__notice" role="alert">' . esc_html( self::below_text( (string) $choice['minimumUsd'] ) ) . '</p>';
+			} elseif ( Minimums::shows_minimum( $currency, $total, $choice['minimumUsd'] ) ) {
+				echo '<p class="liddie-currency__minimum">' . esc_html( self::minimum_text( (string) $choice['minimumUsd'] ) ) . '</p>';
 			}
 		}
 		echo '<p class="liddie-checkout__note">' . esc_html__( 'You will complete the payment on a secure Liddie payment page. Your order is confirmed once the payment is received.', 'liddie-for-woocommerce' ) . '</p>';
@@ -146,10 +149,11 @@ final class CurrencyPicker {
 	 * One radio choice.
 	 *
 	 * @param array{ticker: string, label: string, coin: string, network: string|null, icon: string, minimumUsd: string|null} $choice  Choice.
-	 * @param bool                                                                                                            $below   Whether the total is below its minimum.
+	 * @param bool                                                                                                            $below   Whether the total is certainly below its minimum (disabled).
+	 * @param bool                                                                                                            $hint    Whether to show the minimum (below, or possibly below in another currency).
 	 * @param bool                                                                                                            $checked Whether it is preselected.
 	 */
-	private static function render_choice( array $choice, bool $below, bool $checked ): void {
+	private static function render_choice( array $choice, bool $below, bool $hint, bool $checked ): void {
 		$id = 'liddie-currency-' . strtolower( $choice['ticker'] );
 		printf(
 			'<label class="liddie-currency%1$s" for="%2$s"><input type="radio" id="%2$s" name="%3$s" value="%4$s"%5$s%6$s /><img class="liddie-currency__icon" src="%7$s" alt="" width="24" height="24" /><span class="liddie-currency__text"><span class="liddie-currency__name">%8$s</span>%9$s</span>%10$s</label>',
@@ -162,15 +166,22 @@ final class CurrencyPicker {
 			esc_url( $choice['icon'] ),
 			esc_html( $choice['coin'] ),
 			null === $choice['network'] ? '' : '<span class="liddie-currency__network">' . esc_html( $choice['network'] ) . '</span>',
-			$below && null !== $choice['minimumUsd']
-				? '<span class="liddie-currency__minimum">' . esc_html(
-					sprintf(
-						/* translators: %s: minimum amount in US dollars, for example 25.00 */
-						__( 'Minimum %s USD', 'liddie-for-woocommerce' ),
-						$choice['minimumUsd']
-					)
-				) . '</span>'
+			$hint && null !== $choice['minimumUsd']
+				? '<span class="liddie-currency__minimum">' . esc_html( self::minimum_text( $choice['minimumUsd'] ) ) . '</span>'
 				: ''
+		);
+	}
+
+	/**
+	 * "Minimum 25.00 USD".
+	 *
+	 * @param string $minimum_usd Minimum, formatted.
+	 */
+	private static function minimum_text( string $minimum_usd ): string {
+		return sprintf(
+			/* translators: %s: minimum amount in US dollars, for example 25.00 */
+			__( 'Minimum %s USD', 'liddie-for-woocommerce' ),
+			$minimum_usd
 		);
 	}
 

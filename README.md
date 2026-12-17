@@ -79,7 +79,9 @@ bin/update-core-bundle.sh             # refresh lib/liddie-core from ../liddie-p
 ```
 
 Integration tests run inside the plugin-lab WordPress container against the real WordPress,
-WooCommerce and database, with the Liddie transport replaced by a fake:
+WooCommerce and database, with the Liddie transport replaced by a fake. The plugin's options are
+served from memory during the run (never written to the database) and the reconcile only sees the
+tests' own orders, so the suite can run while the lab store takes e2e checkouts:
 
 ```bash
 docker exec -u www-data -w /var/www/html/wp-content/plugins/liddie-for-woocommerce \

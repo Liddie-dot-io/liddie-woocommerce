@@ -1,7 +1,8 @@
 <?php
 /**
- * Uninstall: removes the plugin's settings, tables, cached minimums and schedule.
- * Order data (notes, Liddie payment ids on orders) stays: it is the merchant's record.
+ * Uninstall: removes the plugin's settings, credentials, tables, cached minimums and schedule.
+ * Order data (notes, Liddie payment ids on orders) stays: it is the merchant's record. The
+ * store id stays too, so the payments of those orders are still recognised after a reinstall.
  *
  * @package LiddieForWooCommerce
  */
