@@ -10,6 +10,7 @@ use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Decision;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Order;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\OrderState;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Outcome;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\ClosesUnpaidOrders;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\Logger;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\OrderStore;
@@ -44,21 +45,21 @@ final class SettlementApplier
         $result = match ($decision->outcome) {
             Outcome::Fulfil => $this->fulfil($order, $paymentId, $decision, $payment),
             Outcome::Underpaid => $this->hold($order, $paymentId, $decision, sprintf(
-                'Liddie payment %s settled underpaid (%s). The order was not fulfilled: review it, then refund the payer or ask for the difference.',
+                Terms::NOTE_UNDERPAID,
                 $paymentId,
                 $decision->reason,
             )),
             Outcome::Review => $this->hold($order, $paymentId, $decision, sprintf(
-                'Liddie payment %s needs review: %s. The order was not fulfilled automatically.',
+                Terms::NOTE_REVIEW,
                 $paymentId,
                 $decision->reason,
             )),
             Outcome::Expired => $this->noteOnly($order, $paymentId, $decision, sprintf(
-                'Liddie payment %s expired before it was fully paid. A late deposit can still settle it; the payer may also pay again.',
+                Terms::NOTE_EXPIRED,
                 $paymentId,
             ), $payment),
             Outcome::Cancelled => $this->noteOnly($order, $paymentId, $decision, sprintf(
-                'Liddie payment %s was cancelled before it was paid.',
+                Terms::NOTE_CANCELLED,
                 $paymentId,
             ), $payment),
             Outcome::Pending => $this->pending($order, $paymentId, $decision, $payment),
@@ -73,7 +74,7 @@ final class SettlementApplier
         $received = Decimal::field($payment, 'amountPaid') ?? '?';
         $currency = self::currency($payment);
         $paidNote = sprintf(
-            'Liddie payment %s settled in full (%s %s received). The order is marked as paid.',
+            Terms::NOTE_PAID,
             $paymentId,
             $received,
             $currency,
@@ -97,7 +98,7 @@ final class SettlementApplier
         if ($current !== null && $current->state === OrderState::Paid) {
             $this->logger->log('warning', 'A second payment settled for an order that is already paid', ['orderId' => $order->id, 'paymentId' => $paymentId]);
             $this->noteOnce($order->id, sprintf('extra:%s', $paymentId), sprintf(
-                'Liddie payment %s also settled in full (%s %s) for this order, which another payment already paid. Review it and refund the payer if it is a duplicate.',
+                Terms::NOTE_PAID_AGAIN,
                 $paymentId,
                 $received,
                 $currency,
@@ -110,7 +111,7 @@ final class SettlementApplier
         // The durable review flag, not only a note: real money arrived for a closed order.
         $this->orders->holdForReview($order->id);
         $this->noteOnce($order->id, sprintf('orphan:%s', $paymentId), sprintf(
-            'Liddie payment %s settled in full (%s %s), but the order is no longer awaiting payment, so it was not marked as paid. Review it: ship the order or refund the payer.',
+            Terms::NOTE_PAID_CLOSED_ORDER,
             $paymentId,
             $received,
             $currency,
