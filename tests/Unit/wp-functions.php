@@ -47,6 +47,10 @@ function delete_option( string $name ): bool {
 	return true;
 }
 function get_transient( string $name ): mixed { return Wp::$transients[ $name ] ?? false; }
+function delete_transient( string $name ): bool {
+	unset( Wp::$transients[ $name ] );
+	return true;
+}
 function set_transient( string $name, mixed $value, int $ttl = 0 ): bool {
 	Wp::$transients[ $name ] = $value;
 	return true;

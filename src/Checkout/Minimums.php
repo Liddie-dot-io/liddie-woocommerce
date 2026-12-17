@@ -153,6 +153,17 @@ final class Minimums {
 	}
 
 	/**
+	 * Forgets every cached and learned minimum of this store and environment (uninstall). Works
+	 * with a persistent object cache too, where transients never reach the options table.
+	 */
+	public static function forget_all(): void {
+		self::forget_learned();
+		foreach ( Currencies::tickers() as $ticker ) {
+			delete_transient( self::cache_key( $ticker ) );
+		}
+	}
+
+	/**
 	 * The minimum of one choice in the store currency, as thresholds in cents that the classic
 	 * picker and the blocks script compare the total with (the script does no other arithmetic):
 	 *

@@ -23,7 +23,7 @@ defined( 'ABSPATH' ) || exit;
  */
 final class AdminNotices {
 
-	private const CURRENCY_CONFLICT = 'liddie_wc_display_currency_conflict';
+	public const CURRENCY_CONFLICT = 'liddie_wc_display_currency_conflict';
 
 	/** Cached count of Liddie orders carrying the review flag. */
 	public const REVIEW_COUNT = 'liddie_wc_review_count';
