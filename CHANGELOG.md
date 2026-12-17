@@ -12,6 +12,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
   which PHP 8.6 deprecates. It is now `WebhookController::REST_NAMESPACE`; the webhook
   address (`/wp-json/liddie/v1/webhook`) is unchanged.
 
+### Changed
+
+- "WC tested up to" is 11.4 (tested with WooCommerce 11.4.1).
+
 ## [0.3.1] - 2026-12-17
 
 ### Fixed

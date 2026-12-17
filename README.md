@@ -4,7 +4,7 @@ Accept Bitcoin, stablecoins and other cryptocurrencies in WooCommerce with
 [Liddie](https://liddie.io). The plugin is a thin WooCommerce adapter over the shared Liddie
 plugin core; every payment is read back from the Liddie API before an order is marked as paid.
 
-- WordPress 6.6+ (tested with 7.2), WooCommerce 9.0+ (tested with 11.3), PHP 8.2+
+- WordPress 6.6+ (tested with 7.2), WooCommerce 9.0+ (tested with 11.4), PHP 8.2+
 - Classic checkout and Cart/Checkout blocks, HPOS compatible
 - License: GPL-2.0-or-later (the bundled Liddie core and SDK are MIT, which is GPL-compatible)
 
@@ -113,7 +113,7 @@ docker exec -u www-data -w /var/www/html/wp-content/plugins/liddie-for-woocommer
 ```
 
 Lab versions: WordPress 7.2.0 (`wordpress:7.2.0-php8.4-apache`), WP-CLI 3.0.1,
-WooCommerce 11.3.2, Plugin Check 2.2.0, MariaDB 11.8.10.
+WooCommerce 11.4.1, Plugin Check 2.2.0, MariaDB 11.8.10.
 
 Directory assets live in `.wordpress-org/` (banners, icon, screenshots); re-render the banners
 and icon with `bin/wporg-assets/render.sh`.

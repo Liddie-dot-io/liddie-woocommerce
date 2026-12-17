@@ -14,7 +14,7 @@
  * Text Domain:          liddie-for-woocommerce
  * Domain Path:          /languages
  * WC requires at least: 9.0
- * WC tested up to:      11.3
+ * WC tested up to:      11.4
  *
  * @package LiddieForWooCommerce
  */
