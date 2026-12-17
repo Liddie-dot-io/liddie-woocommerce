@@ -34,7 +34,7 @@ use LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\SystemClock;
  */
 final class PluginCore
 {
-    public const VERSION = '0.1.0';
+    public const VERSION = '0.2.0';
 
     /** @var \Closure(Settings): LiddieApi */
     private readonly \Closure $apiFor;

@@ -10,6 +10,7 @@ use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Decision;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Order;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\OrderState;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Outcome;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\ClosesUnpaidOrders;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\Logger;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\OrderStore;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\ProcessedEvents;
@@ -22,8 +23,9 @@ use LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\Decimal;
  * - Fulfil: OrderStore::markPaid() (compare-and-set). Only the call that made the change
  *   reports markedPaid; a concurrent or replayed delivery is a no-op.
  * - Underpaid / Review: OrderStore::holdForReview() and a merchant note. Never paid.
- * - Expired / Cancelled: a note only; the order stays payable (a late deposit can still
- *   settle an expired payment).
+ * - Expired / Cancelled: a note. When the store implements ClosesUnpaidOrders and the
+ *   read-back shows the order's latest payment ended with exactly nothing received, the
+ *   order is also closed; it stays payable (a late deposit can still settle it).
  * - A settled payment the order cannot take (already paid by another payment, or no
  *   longer awaiting payment) is never dropped silently: it gets a note and an error log.
  */
@@ -39,7 +41,7 @@ final class SettlementApplier
     /** @param array<string, mixed> $payment */
     public function apply(Order $order, string $paymentId, Decision $decision, array $payment): ApplyResult
     {
-        return match ($decision->outcome) {
+        $result = match ($decision->outcome) {
             Outcome::Fulfil => $this->fulfil($order, $paymentId, $decision, $payment),
             Outcome::Underpaid => $this->hold($order, $paymentId, $decision, sprintf(
                 'Liddie payment %s settled underpaid (%s). The order was not fulfilled: review it, then refund the payer or ask for the difference.',
@@ -54,13 +56,15 @@ final class SettlementApplier
             Outcome::Expired => $this->noteOnly($order, $paymentId, $decision, sprintf(
                 'Liddie payment %s expired before it was fully paid. A late deposit can still settle it; the payer may also pay again.',
                 $paymentId,
-            )),
+            ), $payment),
             Outcome::Cancelled => $this->noteOnly($order, $paymentId, $decision, sprintf(
                 'Liddie payment %s was cancelled before it was paid.',
                 $paymentId,
-            )),
+            ), $payment),
             Outcome::Pending => $this->pending($order, $paymentId, $decision, $payment),
         };
+
+        return $result->withPaymentStatus($payment['status'] ?? null);
     }
 
     /** @param array<string, mixed> $payment */
@@ -124,11 +128,37 @@ final class SettlementApplier
         return new ApplyResult($decision, false, $held);
     }
 
-    private function noteOnly(Order $order, string $paymentId, Decision $decision, string $note): ApplyResult
+    /** @param array<string, mixed> $payment */
+    private function noteOnly(Order $order, string $paymentId, Decision $decision, string $note, array $payment): ApplyResult
     {
         $this->noteOnce($order->id, sprintf('%s:%s', $decision->outcome->value, $paymentId), $note);
+        if ($this->orders instanceof ClosesUnpaidOrders && self::endedUnpaid($order, $paymentId, $payment)) {
+            if ($this->orders->closeUnpaid($order->id, $paymentId, $decision->outcome === Outcome::Expired)) {
+                $this->logger->log('info', 'Closed an order whose payment ended unpaid', ['orderId' => $order->id, 'paymentId' => $paymentId, 'outcome' => $decision->outcome->value]);
+            }
+        }
 
         return new ApplyResult($decision, false, false);
+    }
+
+    /**
+     * Whether the read-back itself (not a webhook payload) shows that the order's latest
+     * payment ended with exactly nothing received. A missing, odd or positive amount keeps
+     * the order open: closing is only a convenience, never worth a wrong guess.
+     *
+     * @param array<string, mixed> $payment
+     */
+    private static function endedUnpaid(Order $order, string $paymentId, array $payment): bool
+    {
+        if ($order->state !== OrderState::Pending || $order->latestPaymentId() !== $paymentId || ($payment['_id'] ?? null) !== $paymentId) {
+            return false;
+        }
+        if (!\in_array($payment['status'] ?? null, ['EXPIRED', 'CANCELLED', 'FAILED'], true)) {
+            return false;
+        }
+        $received = Decimal::field($payment, 'amountPaid');
+
+        return $received !== null && Decimal::compare($received, '0') === 0;
     }
 
     /** @param array<string, mixed> $payment */

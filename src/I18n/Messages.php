@@ -84,6 +84,8 @@ final class Messages {
 		return match ( $status ) {
 			CustomerStatus::Paid => __( 'Thank you. Your payment was received and your order is confirmed.', 'liddie-for-woocommerce' ),
 			CustomerStatus::Processing => __( 'Your payment is being confirmed on the network. This page will update when it is complete.', 'liddie-for-woocommerce' ),
+			CustomerStatus::AwaitingPayment => __( 'We have not received your payment yet. If you already sent it, this page will update when it arrives; otherwise return to the payment page to complete it.', 'liddie-for-woocommerce' ),
+			CustomerStatus::PartiallyPaid => __( 'Part of your payment was received, but the order total is not covered yet. Return to the payment page to send the remaining amount.', 'liddie-for-woocommerce' ),
 			CustomerStatus::Underpaid => __( 'Your payment was received but it is less than the order total. The store will contact you.', 'liddie-for-woocommerce' ),
 			CustomerStatus::UnderReview => __( 'Your payment was received and is being reviewed by the store.', 'liddie-for-woocommerce' ),
 			CustomerStatus::Expired => __( 'The payment expired before it was completed. You can pay the order again.', 'liddie-for-woocommerce' ),

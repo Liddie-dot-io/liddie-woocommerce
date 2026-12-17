@@ -38,6 +38,7 @@ spl_autoload_register(static function (string $class): void {
         'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Log\\RedactingLogger' => '/core/Log/RedactingLogger.php',
         'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\PluginCore' => '/core/PluginCore.php',
         'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Port\\Clock' => '/core/Port/Clock.php',
+        'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Port\\ClosesUnpaidOrders' => '/core/Port/ClosesUnpaidOrders.php',
         'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Port\\Logger' => '/core/Port/Logger.php',
         'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Port\\OrderStore' => '/core/Port/OrderStore.php',
         'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Port\\ProcessedEvents' => '/core/Port/ProcessedEvents.php',

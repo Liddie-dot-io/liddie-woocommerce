@@ -357,7 +357,7 @@ final class OrderRepository implements OrderStore {
 			throw new \RuntimeException( 'Order not found' );
 		}
 		foreach ( wc_get_order_notes( array( 'order_id' => $order->get_id() ) ) as $existing ) {
-			if ( $note === ( $existing->content ?? null ) ) {
+			if ( ( $existing->content ?? null ) === $note ) {
 				return;
 			}
 		}

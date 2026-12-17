@@ -103,12 +103,21 @@ final class ReturnPage {
 		if ( ! $order instanceof \WC_Order || Plugin::GATEWAY_ID !== $order->get_payment_method() || '' === $key || ! hash_equals( $order->get_order_key(), $key ) ) {
 			return;
 		}
-		$status                      = self::status_for( $order );
+		$status = self::status_for( $order );
+		$fresh  = wc_get_order( $order_id );
+		$fresh  = $fresh instanceof \WC_Order ? $fresh : $order;
+		// The core tells "nothing received" and "part received" apart; this page words every
+		// open state through its stages, so they are kept as Processing with that stage.
+		$stage = match ( $status ) {
+			CustomerStatus::AwaitingPayment => self::AWAITING,
+			CustomerStatus::PartiallyPaid => self::PARTIAL,
+			CustomerStatus::Processing => self::stage_of( OrderRepository::meta_string( $fresh, OrderRepository::META_STATUS ) ),
+			default => null,
+		};
+		$status                      = null === $stage ? $status : CustomerStatus::Processing;
 		self::$statuses[ $order_id ] = $status;
-		$fresh                       = wc_get_order( $order_id );
-		$fresh                       = $fresh instanceof \WC_Order ? $fresh : $order;
-		if ( CustomerStatus::Processing === $status ) {
-			self::$stages[ $order_id ]    = self::stage_of( OrderRepository::meta_string( $fresh, OrderRepository::META_STATUS ) );
+		if ( null !== $stage ) {
+			self::$stages[ $order_id ]    = $stage;
 			self::$pay_urls[ $order_id ]  = $fresh->get_checkout_payment_url();
 			self::$remaining[ $order_id ] = self::remaining_text( $fresh );
 		} elseif ( in_array( $status, array( CustomerStatus::Expired, CustomerStatus::Cancelled ), true ) && $fresh->needs_payment() ) {

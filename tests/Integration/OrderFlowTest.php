@@ -231,7 +231,7 @@ final class OrderFlowTest extends IntegrationCase {
 		$order   = $this->order();
 		$payment = $this->payment_for( $order );
 		delete_transient( 'liddie_wc_return_' . $order->get_id() );
-		self::assertSame( CustomerStatus::Processing, ReturnPage::status_for( self::fresh( $order ) ) );
+		self::assertSame( CustomerStatus::AwaitingPayment, ReturnPage::status_for( self::fresh( $order ) ), 'core 0.2.0 tells an unpaid open payment apart' );
 
 		$this->api->settle( $payment );
 		self::assertSame( CustomerStatus::Processing, ReturnPage::status_for( self::fresh( $order ) ), 'throttled: no second read within seconds' );
