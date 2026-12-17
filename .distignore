@@ -13,6 +13,7 @@
 /composer.lock
 /phpcs.xml.dist
 /phpstan.neon.dist
+/phpstan-tests.neon.dist
 /phpunit.xml.dist
 /phpunit-integration.xml.dist
 /CHANGELOG.md

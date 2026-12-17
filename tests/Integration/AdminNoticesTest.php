@@ -59,8 +59,7 @@ final class AdminNoticesTest extends IntegrationCase {
 		$args                      = AdminNotices::filter_review_orders_hpos( array( 'status' => 'any' ) );
 		unset( $GLOBALS['current_screen'] );
 
-		self::assertIsArray( $args );
-		self::assertSame( OrderRepository::META_NEEDS_REVIEW, $args['meta_query'][0]['key'] ?? null );
+		self::assertStringContainsString( '"meta_query":[{"key":"' . OrderRepository::META_NEEDS_REVIEW . '","value":"yes"}]', (string) wp_json_encode( $args ) );
 	}
 
 	public function test_the_alert_count_is_not_capped_at_one_hundred(): void {

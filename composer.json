@@ -42,6 +42,9 @@
         "test": "phpunit -c phpunit.xml.dist",
         "test:integration": "phpunit -c phpunit-integration.xml.dist",
         "lint": "phpcs",
-        "analyse": "phpstan analyse --memory-limit=1G"
+        "analyse": [
+            "phpstan analyse --memory-limit=1G",
+            "phpstan analyse -c phpstan-tests.neon.dist --memory-limit=1G"
+        ]
     }
 }

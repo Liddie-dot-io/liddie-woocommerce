@@ -29,6 +29,11 @@ final class SettingsTest extends TestCase {
 		Wp::reset();
 	}
 
+	/**
+	 * Stores a complete configuration.
+	 *
+	 * @param array<string, mixed> $values Gateway options that override the defaults.
+	 */
 	private static function configure( array $values = array() ): void {
 		Wp::$options[ GatewayOptions::STORE_ID_OPTION ]    = 'st-0123456789abcdef01234567';
 		Wp::$options[ GatewayOptions::CREDENTIALS_OPTION ] = array( 'api_key' => self::KEY, 'webhook_secret' => self::SECRET );
@@ -166,6 +171,7 @@ final class SettingsTest extends TestCase {
 
 	public function test_webhook_headers_are_lower_case_with_dashes(): void {
 		$request = new \WP_REST_Request(
+			// @phpstan-ignore argument.type (the unit suite's WP_REST_Request fake takes the headers.)
 			array(
 				'X_LIDDIE_SIG'       => array( 'abc' ),
 				'x_liddie_timestamp' => array( '1700000000', '1' ),

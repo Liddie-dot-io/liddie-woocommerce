@@ -20,7 +20,7 @@ final class Wp {
 	/** @var array<string, mixed> */
 	public static array $transients = array();
 
-	/** @var list<array|\WP_Error> Answers returned by wp_safe_remote_request(), in order. */
+	/** @var list<array<string, mixed>|\WP_Error> Answers returned by wp_safe_remote_request(), in order. */
 	public static array $http_answers = array();
 
 	/** @var list<array{url: string, args: array<string, mixed>}> Requests the plugin sent. */

@@ -22,7 +22,7 @@ final class UninstallTest extends TestCase {
 	#[PreserveGlobalState( false )]
 	public function test_uninstall_removes_every_named_transient_and_keeps_the_store_id(): void {
 		require __DIR__ . '/uninstall-fakes.php';
-		$GLOBALS['wpdb'] = new \wpdb();
+		$GLOBALS['wpdb'] = new \wpdb(); // @phpstan-ignore arguments.count (the recording fake connects to nothing.)
 		Wp::reset();
 		Wp::$options[ GatewayOptions::STORE_ID_OPTION ]    = self::STORE_ID;
 		Wp::$options[ GatewayOptions::CREDENTIALS_OPTION ] = array( 'api_key' => 'k', 'webhook_secret' => 's' );

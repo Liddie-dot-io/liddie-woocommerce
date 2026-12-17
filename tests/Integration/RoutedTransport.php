@@ -143,7 +143,10 @@ final class RoutedTransport implements Transport {
 		);
 	}
 
-	/** @return array{0: int, 1: string} */
+	/**
+	 * @param array<string, mixed> $body Response body.
+	 * @return array{0: int, 1: string}
+	 */
 	public static function json( int $status, array $body ): array {
 		return array( $status, (string) json_encode( $body, JSON_PRESERVE_ZERO_FRACTION ) );
 	}

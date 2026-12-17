@@ -1,0 +1,25 @@
+# The test suites, at level 6 (the plugin itself is analysed at level max by phpstan.neon.dist).
+# The unit suite defines hand-written WordPress fakes (wp-functions.php, uninstall-fakes.php)
+# that clash with the real stubs by design, so those two files are scanned, not analysed.
+includes:
+    - vendor/szepeviktor/phpstan-wordpress/extension.neon
+
+parameters:
+    level: 6
+    phpVersion: 80200
+    paths:
+        - tests
+    excludePaths:
+        - tests/Unit/wp-functions.php
+        - tests/Unit/uninstall-fakes.php
+    dynamicConstantNames:
+        - LIDDIE_WC_TESTING
+    bootstrapFiles:
+        - tests/phpstan-bootstrap.php
+    scanFiles:
+        - vendor/php-stubs/woocommerce-stubs/woocommerce-stubs.php
+        - vendor/php-stubs/woocommerce-stubs/woocommerce-packages-stubs.php
+        - vendor/php-stubs/wp-cli-stubs/wp-cli-stubs.php
+    scanDirectories:
+        - lib/liddie-core
+        - src
