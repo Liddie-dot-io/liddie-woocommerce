@@ -10,9 +10,13 @@ declare(strict_types=1);
 namespace Liddie\WooCommerce\Admin;
 
 use Liddie\WooCommerce\Checkout\Currencies;
+use Liddie\WooCommerce\Checkout\Minimums;
+use Liddie\WooCommerce\Checkout\ReturnPage;
 use Liddie\WooCommerce\CoreFactory;
 use Liddie\WooCommerce\Plugin;
+use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Store\OrderRepository;
+use LiddieWooCommerce\Vendor\Liddie\LiddieClient;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -82,13 +86,21 @@ final class OrderPanel {
 		if ( '' !== $currency ) {
 			self::row( __( 'Currency', 'liddie-for-woocommerce' ), Currencies::label( $currency ) );
 		}
+		$total = OrderRepository::plain_total( $order ) . ' ' . $order->get_currency();
 		if ( '' !== $amount ) {
-			self::row( __( 'Invoiced', 'liddie-for-woocommerce' ), $amount . ' ' . Currencies::coin( $currency ) );
+			self::row( __( 'Invoiced', 'liddie-for-woocommerce' ), $amount . ' ' . $currency . ' (' . $total . ')' );
 		}
 		if ( '' !== $received ) {
-			self::row( __( 'Received', 'liddie-for-woocommerce' ), $received . ' ' . Currencies::coin( $currency ) );
+			$share = self::fiat_share( $received, $amount, OrderRepository::plain_total( $order ) );
+			self::row( __( 'Received', 'liddie-for-woocommerce' ), $received . ' ' . $currency . ( null === $share ? '' : ' (' . self::about( $share, $order->get_currency() ) . ')' ) );
+			$due = ReturnPage::subtract( $amount, $received );
+			if ( null !== $due ) {
+				$due_share = self::fiat_share( $due, $amount, OrderRepository::plain_total( $order ) );
+				self::row( __( 'Outstanding', 'liddie-for-woocommerce' ), $due . ' ' . $currency . ( null === $due_share ? '' : ' (' . self::about( $due_share, $order->get_currency() ) . ')' ) );
+			}
 		}
-		self::row( __( 'Payment id', 'liddie-for-woocommerce' ), (string) end( $ids ) );
+		$latest = (string) end( $ids );
+		echo '<dt>' . esc_html__( 'Payment id', 'liddie-for-woocommerce' ) . '</dt><dd><a href="' . esc_url( self::dashboard_url( $latest ) ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( $latest ) . '</a></dd>';
 		if ( null !== $paid_by ) {
 			self::row( __( 'Paid by', 'liddie-for-woocommerce' ), $paid_by );
 		}
@@ -96,6 +108,56 @@ final class OrderPanel {
 			self::row( __( 'Earlier payments', 'liddie-for-woocommerce' ), implode( ', ', array_slice( $ids, 0, -1 ) ) );
 		}
 		echo '</dl></div>';
+	}
+
+	/**
+	 * The payment's page in the Liddie dashboard of the configured environment.
+	 *
+	 * @param string $payment_id Payment id (24 hexadecimal characters).
+	 */
+	public static function dashboard_url( string $payment_id ): string {
+		$environment = 'production' === GatewayOptions::get( 'environment', 'sandbox' ) ? 'production' : 'sandbox';
+		$base        = LiddieClient::ENVIRONMENTS[ $environment ]['checkoutBase'];
+		return 1 === preg_match( '/^[0-9a-fA-F]{24}$/D', $payment_id ) ? $base . '/merchant/payments/' . $payment_id : $base . '/merchant/payments';
+	}
+
+	/**
+	 * The order-currency value of a crypto part of the invoice (part / whole x total), in
+	 * cents rounded down, as "21.00"; display only. Null when a figure is unusable.
+	 *
+	 * @param string $part  Crypto amount (plain decimal).
+	 * @param string $whole Invoiced crypto amount (plain decimal).
+	 * @param string $total Order total (plain decimal).
+	 */
+	public static function fiat_share( string $part, string $whole, string $total ): ?string {
+		$scale = static function ( string $value ): ?int {
+			if ( 1 !== preg_match( '/^(\d{1,10})(?:\.(\d{1,8}))?$/D', $value, $m ) ) {
+				return null;
+			}
+			return (int) $m[1] * 100000000 + (int) str_pad( $m[2] ?? '', 8, '0' );
+		};
+		$p     = $scale( $part );
+		$w     = $scale( $whole );
+		$cents = Minimums::to_cents( $total, false );
+		if ( null === $p || null === $w || null === $cents || $w <= 0 || $p > $w ) {
+			return null;
+		}
+		return Minimums::cents_text( (int) floor( $p / $w * $cents ) );
+	}
+
+	/**
+	 * "about 21.00 EUR".
+	 *
+	 * @param string $amount   Amount.
+	 * @param string $currency ISO currency.
+	 */
+	private static function about( string $amount, string $currency ): string {
+		return sprintf(
+			/* translators: 1: amount, for example 21.00; 2: currency, for example EUR */
+			__( 'about %1$s %2$s', 'liddie-for-woocommerce' ),
+			$amount,
+			$currency
+		);
 	}
 
 	/**

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Liddie\WooCommerce\Tests\Unit;
 
+use Liddie\WooCommerce\Admin\OrderPanel;
 use Liddie\WooCommerce\Checkout\Currencies;
 use Liddie\WooCommerce\Checkout\CurrencyPicker;
 use Liddie\WooCommerce\Checkout\Minimums;
@@ -199,6 +200,17 @@ final class CheckoutTest extends TestCase {
 				)
 			)
 		);
+	}
+
+	public function test_order_panel_links_the_payment_and_converts_shares_to_the_order_currency(): void {
+		self::assertSame( 'https://sandbox.liddie.io/merchant/payments/6b238e8432e2cc1f5ca45a90', OrderPanel::dashboard_url( '6b238e8432e2cc1f5ca45a90' ) );
+		Wp::$options[ GatewayOptions::OPTION ] = array( 'environment' => 'production' );
+		self::assertSame( 'https://dash.liddie.io/merchant/payments/6b238e8432e2cc1f5ca45a90', OrderPanel::dashboard_url( '6b238e8432e2cc1f5ca45a90' ) );
+		self::assertSame( 'https://dash.liddie.io/merchant/payments', OrderPanel::dashboard_url( '"><script>' ) );
+		self::assertSame( '21.00', OrderPanel::fiat_share( '0.28767097', '0.57534194', '42.00' ) );
+		self::assertNull( OrderPanel::fiat_share( '2', '1', '42.00' ), 'more than invoiced is not a share' );
+		self::assertNull( OrderPanel::fiat_share( '1', '0', '42.00' ) );
+		self::assertNull( OrderPanel::fiat_share( 'NaN', '1', '42.00' ) );
 	}
 
 	public function test_return_page_heading_says_what_happened_to_the_payment(): void {
