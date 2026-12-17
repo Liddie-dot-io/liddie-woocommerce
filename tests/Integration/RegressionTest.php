@@ -223,6 +223,29 @@ final class RegressionTest extends IntegrationCase {
 		self::assertSame( $payment, ( new OrderRepository() )->paid_claim( $order->get_id() ), 'the paid marker on the order survives the table' );
 	}
 
+	public function test_a_partial_payment_note_is_written_once_even_after_the_note_memory_was_lost(): void {
+		// Order 87 of the audit: a reinstall dropped the events table, and the next read wrote
+		// the same partial-payment note again.
+		$order   = $this->order();
+		$payment = $this->payment_for( $order );
+		$this->api->settle(
+			$payment,
+			'PARTIALLY_PAID',
+			array(
+				'amountPaid'      => 0.25,
+				'amountPaidExact' => '0.25',
+			)
+		);
+		$handler = \Liddie\WooCommerce\CoreFactory::core()->returnHandler();
+
+		$handler->handle( (string) $order->get_id() );
+		( new \Liddie\WooCommerce\Store\ProcessedEventsTable() )->forget( 'liddie:' . $order->get_id() . ':partial:' . $payment . ':0.25' );
+		$handler->handle( (string) $order->get_id() );
+
+		self::assertSame( 1, substr_count( self::notes( $order ), 'is partially paid' ) );
+		self::assertSame( 'pending', self::fresh( $order )->get_status(), 'the payer can still send the rest from the payment page' );
+	}
+
 	/** Makes the order's claim older than the stall window. */
 	private static function age_claim( \WC_Order $order ): void {
 		$wpdb = Db::wpdb();

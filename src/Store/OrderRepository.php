@@ -343,7 +343,9 @@ final class OrderRepository implements OrderStore {
 	}
 
 	/**
-	 * Adds a private note for the merchant.
+	 * Adds a private note for the merchant, unless the order already carries the same note.
+	 * The core writes each note once through the events table; this second guard keeps a
+	 * note single when that memory is gone (an uninstall drops the table, old rows are pruned).
 	 *
 	 * @param string $order_id Internal order id.
 	 * @param string $note    Note text.
@@ -353,6 +355,11 @@ final class OrderRepository implements OrderStore {
 		$order = $this->load( $order_id );
 		if ( null === $order ) {
 			throw new \RuntimeException( 'Order not found' );
+		}
+		foreach ( wc_get_order_notes( array( 'order_id' => $order->get_id() ) ) as $existing ) {
+			if ( $note === ( $existing->content ?? null ) ) {
+				return;
+			}
 		}
 		$order->add_order_note( $note, 0, false );
 	}
