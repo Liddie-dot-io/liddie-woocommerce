@@ -166,6 +166,7 @@ final class Gateway extends \WC_Payment_Gateway {
 	 */
 	public function admin_options(): void {
 		SettingsForm::render_header();
+		$this->form_fields = SettingsForm::mark_invalid( $this->form_fields );
 		parent::admin_options();
 	}
 

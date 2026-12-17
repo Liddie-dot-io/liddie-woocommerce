@@ -17,6 +17,7 @@ use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFactory;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFailure;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Environment;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ConnectionTester;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ReturnUrlPolicy;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Settings\SecretMask;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Settings\SettingsValidator;
 
@@ -32,6 +33,13 @@ final class SettingsForm {
 
 	/** Largest payment lifetime the merchant can set, in minutes (Liddie allows 48 hours). */
 	private const MAX_LIFETIME_MINUTES = 2880;
+
+	/**
+	 * Errors of the save refused in this request, by form field (rendered inline).
+	 *
+	 * @var array<string, string>
+	 */
+	private static array $invalid = array();
 
 	/**
 	 * WooCommerce form fields.
@@ -56,6 +64,7 @@ final class SettingsForm {
 			'description'      => array(
 				'title'       => __( 'Description', 'liddie-for-woocommerce' ),
 				'type'        => 'textarea',
+				'css'         => 'width: 400px; max-width: 100%;',
 				'description' => __( 'Shown under the title at checkout.', 'liddie-for-woocommerce' ),
 				'default'     => __( 'Pay with Bitcoin, USDT, USDC or another cryptocurrency.', 'liddie-for-woocommerce' ),
 				'desc_tip'    => true,
@@ -175,13 +184,14 @@ final class SettingsForm {
 			return is_string( $raw ) ? (string) wp_unslash( $raw ) : '';
 		};
 
+		// Errors by form field, shown inline under each field; one summary notice on top.
 		$errors = array();
 
 		$lifetime = trim( $value( 'expires_in' ) );
 		$expires  = '';
 		if ( '' !== $lifetime ) {
 			if ( 1 !== preg_match( '/^\d{1,4}$/D', $lifetime ) || (int) $lifetime < 1 || (int) $lifetime > self::MAX_LIFETIME_MINUTES ) {
-				$errors[] = __( 'The payment lifetime must be between 1 and 2880 minutes, or empty for the Liddie default.', 'liddie-for-woocommerce' );
+				$errors['expires_in'] = __( 'The payment lifetime must be between 1 and 2880 minutes, or empty for the Liddie default.', 'liddie-for-woocommerce' );
 			} else {
 				$expires = (string) ( (int) $lifetime * 60 );
 			}
@@ -198,7 +208,7 @@ final class SettingsForm {
 
 		$prefix = trim( $value( 'order_prefix' ) );
 		if ( 1 !== preg_match( '/^[A-Za-z0-9_-]{0,16}$/D', $prefix ) ) {
-			$errors[] = __( 'The order reference prefix may contain letters, digits, dashes and underscores, at most 16.', 'liddie-for-woocommerce' );
+			$errors['order_prefix'] = __( 'The order reference prefix may contain letters, digits, dashes and underscores, at most 16.', 'liddie-for-woocommerce' );
 		}
 
 		$store  = CoreFactory::settings();
@@ -213,14 +223,19 @@ final class SettingsForm {
 			),
 			self::current_settings_for_validation( $store )
 		);
-		foreach ( array_keys( $result->errors ) as $field ) {
-			$errors[] = self::error_for( $field, $value( 'environment' ), $value( 'api_key' ) );
+		foreach ( self::field_errors( array_keys( $result->errors ), $value( 'environment' ), $value( 'api_key' ) ) as $field => $message ) {
+			$errors[ $field ] ??= $message;
 		}
 
 		if ( array() !== $errors || null === $result->settings ) {
-			foreach ( $errors as $error ) {
-				\WC_Admin_Settings::add_error( $error );
-			}
+			self::$invalid = array() === $errors ? array( 'enabled' => __( 'A setting is not valid. Check the values and save again.', 'liddie-for-woocommerce' ) ) : $errors;
+			\WC_Admin_Settings::add_error(
+				sprintf(
+					/* translators: %d: number of fields to correct */
+					_n( 'Nothing was saved. Correct the highlighted field (%d) and save again.', 'Nothing was saved. Correct the highlighted fields (%d) and save again.', count( self::$invalid ), 'liddie-for-woocommerce' ),
+					count( self::$invalid )
+				)
+			);
 			return false;
 		}
 
@@ -249,10 +264,13 @@ final class SettingsForm {
 	public static function secret_field_html( string $field_name, string $key, array $data ): string {
 		$credentials = GatewayOptions::credentials();
 		$stored      = 'api_key' === $key ? $credentials['api_key'] : $credentials['webhook_secret'];
-		$mask        = SecretMask::mask( $stored );
-		$placeholder = '' === $mask
+		// The key keeps its prefix and last characters (to tell keys apart); the HMAC signing
+		// secret identifies nothing, so not one of its characters reaches the page.
+		$mask        = 'api_key' === $key ? SecretMask::mask( $stored ) : '';
+		$placeholder = '' === $stored
 			? ( 'api_key' === $key ? 'lid_test_...' : __( '64 hexadecimal characters', 'liddie-for-woocommerce' ) )
-			: $mask;
+			: ( '' === $mask ? __( 'Stored (hidden)', 'liddie-for-woocommerce' ) : $mask );
+		$invalid     = 'true' === ( is_array( $data['custom_attributes'] ?? null ) ? ( $data['custom_attributes']['aria-invalid'] ?? '' ) : '' );
 		$title       = is_string( $data['title'] ?? null ) ? $data['title'] : '';
 		$description = is_string( $data['description'] ?? null ) ? $data['description'] : '';
 
@@ -262,7 +280,7 @@ final class SettingsForm {
 
 		return '<tr valign="top"><th scope="row" class="titledesc"><label for="' . esc_attr( $field_name ) . '">' . esc_html( $title ) . '</label></th>'
 			. '<td class="forminp"><fieldset><legend class="screen-reader-text"><span>' . esc_html( $title ) . '</span></legend>'
-			. '<div class="liddie-secret"><input class="input-text regular-input liddie-secret__input" type="password" name="' . esc_attr( $field_name ) . '" id="' . esc_attr( $field_name ) . '" value="" placeholder="' . esc_attr( $placeholder ) . '" autocomplete="new-password" spellcheck="false" />' . $state . '</div>'
+			. '<div class="liddie-secret"><input class="input-text regular-input liddie-secret__input' . ( $invalid ? ' liddie-invalid' : '' ) . '" type="password" name="' . esc_attr( $field_name ) . '" id="' . esc_attr( $field_name ) . '" value="" placeholder="' . esc_attr( $placeholder ) . '" autocomplete="new-password" spellcheck="false"' . ( $invalid ? ' aria-invalid="true"' : '' ) . ' />' . $state . '</div>'
 			. '<p class="description">' . esc_html( $description ) . ( '' === $stored ? '' : ' ' . esc_html__( 'Leave empty to keep the stored value.', 'liddie-for-woocommerce' ) ) . '</p>'
 			. '</fieldset></td></tr>';
 	}
@@ -277,10 +295,21 @@ final class SettingsForm {
 	public static function webhook_url_html( string $field_name, array $data, string $url ): string {
 		$title       = is_string( $data['title'] ?? null ) ? $data['title'] : '';
 		$description = is_string( $data['description'] ?? null ) ? $data['description'] : '';
+		$warning     = self::is_public_https( $url ) ? '' : '<div class="notice notice-warning inline liddie-inline-notice"><p>' . esc_html__( 'Liddie cannot reach this address: it is not a public HTTPS address. Webhooks and the redirect back to the store will not work, and payments are confirmed only by the scheduled check. Use the public HTTPS address of the store.', 'liddie-for-woocommerce' ) . '</p></div>';
 		return '<tr valign="top"><th scope="row" class="titledesc"><label for="' . esc_attr( $field_name ) . '">' . esc_html( $title ) . '</label></th>'
-			. '<td class="forminp"><div class="liddie-copy"><input class="input-text regular-input liddie-copy__input" type="text" id="' . esc_attr( $field_name ) . '" value="' . esc_attr( $url ) . '" readonly="readonly" />'
+			. '<td class="forminp">' . $warning . '<div class="liddie-copy"><input class="input-text regular-input liddie-copy__input" type="text" id="' . esc_attr( $field_name ) . '" value="' . esc_attr( $url ) . '" readonly="readonly" />'
 			. '<button type="button" class="button liddie-copy__button" data-liddie-copy="#' . esc_attr( $field_name ) . '">' . esc_html__( 'Copy', 'liddie-for-woocommerce' ) . '</button></div>'
 			. '<p class="description">' . esc_html( $description ) . '</p></td></tr>';
+	}
+
+	/**
+	 * Whether Liddie can call a store URL: HTTPS on a public host (the production rule,
+	 * which is also what webhooks need).
+	 *
+	 * @param string $url Store URL.
+	 */
+	public static function is_public_https( string $url ): bool {
+		return ReturnUrlPolicy::isSendable( $url, Environment::Production );
 	}
 
 	/**
@@ -293,38 +322,84 @@ final class SettingsForm {
 		$title = is_string( $data['title'] ?? null ) ? $data['title'] : '';
 		return '<tr valign="top"><th scope="row" class="titledesc">' . esc_html( $title ) . '</th>'
 			. '<td class="forminp"><button type="button" class="button button-secondary liddie-test-connection" id="' . esc_attr( $field_name ) . '">' . esc_html__( 'Test connection', 'liddie-for-woocommerce' ) . '</button>'
-			. '<div class="liddie-connection-result" role="status" aria-live="polite" hidden></div>'
-			. '<p class="description">' . esc_html__( 'Uses the environment and key in this form (or the stored key when the field is empty). Nothing is saved.', 'liddie-for-woocommerce' ) . '</p></td></tr>';
+			. '<p class="description">' . esc_html__( 'Uses the environment and key in this form (or the stored key when the field is empty). Nothing is saved.', 'liddie-for-woocommerce' ) . '</p>'
+			. '<div class="liddie-connection-result" role="status" aria-live="polite" hidden></div></td></tr>';
 	}
 
 	/**
-	 * Translated error for a field the core's validator refused.
+	 * Translated errors for the fields the core's validator refused, keyed by form field. The
+	 * "enable" error is only a consequence when the key or the secret has its own error, so it
+	 * is left out then (it would claim both are missing while they are only invalid).
 	 *
-	 * @param string $field       Validator field name.
-	 * @param string $environment Posted environment.
-	 * @param string $api_key     Posted API key.
+	 * @param list<array-key> $fields      Validator field names.
+	 * @param string          $environment Posted environment.
+	 * @param string          $api_key     Posted API key.
+	 * @return array<string, string>
 	 */
-	private static function error_for( string $field, string $environment, string $api_key ): string {
-		$env = Environment::tryFrom( $environment ) ?? Environment::Sandbox;
-		switch ( $field ) {
-			case SettingsValidator::FIELD_ENVIRONMENT:
-				return __( 'Choose sandbox or production.', 'liddie-for-woocommerce' );
-			case SettingsValidator::FIELD_API_KEY:
-				try {
-					ApiFactory::assertKeyShape( $env, trim( $api_key ) );
-				} catch ( ApiFailure $e ) {
-					return Messages::for_connection( ConnectionTester::statusFor( $e->kind ), $env );
-				}
-				return __( 'The API key is not valid.', 'liddie-for-woocommerce' );
-			case SettingsValidator::FIELD_WEBHOOK_SECRET:
-				return __( 'The webhook signing secret is the 64-character hexadecimal value shown once in the Liddie dashboard (Webhooks).', 'liddie-for-woocommerce' );
-			case SettingsValidator::FIELD_ENABLED:
-				return __( 'Enter the API key and the webhook signing secret before enabling the payment method.', 'liddie-for-woocommerce' );
-			case SettingsValidator::FIELD_EXPIRES_IN:
-				return __( 'The payment lifetime must be between 1 and 2880 minutes, or empty for the Liddie default.', 'liddie-for-woocommerce' );
-			default:
-				return __( 'A setting is not valid. Check the values and save again.', 'liddie-for-woocommerce' );
+	public static function field_errors( array $fields, string $environment, string $api_key ): array {
+		$env    = Environment::tryFrom( $environment ) ?? Environment::Sandbox;
+		$errors = array();
+		foreach ( $fields as $field ) {
+			switch ( $field ) {
+				case SettingsValidator::FIELD_ENVIRONMENT:
+					$errors['environment'] = __( 'Choose sandbox or production.', 'liddie-for-woocommerce' );
+					break;
+				case SettingsValidator::FIELD_API_KEY:
+					$errors['api_key'] = __( 'The API key is not valid.', 'liddie-for-woocommerce' );
+					try {
+						ApiFactory::assertKeyShape( $env, trim( $api_key ) );
+					} catch ( ApiFailure $e ) {
+						$errors['api_key'] = Messages::for_connection( ConnectionTester::statusFor( $e->kind ), $env );
+					}
+					break;
+				case SettingsValidator::FIELD_WEBHOOK_SECRET:
+					$errors['webhook_secret'] = __( 'The webhook signing secret is the 64-character hexadecimal value shown once in the Liddie dashboard (Webhooks).', 'liddie-for-woocommerce' );
+					break;
+				case SettingsValidator::FIELD_ENABLED:
+					$errors['enabled'] = __( 'Enter the API key and the webhook signing secret before enabling the payment method.', 'liddie-for-woocommerce' );
+					break;
+				case SettingsValidator::FIELD_EXPIRES_IN:
+					$errors['expires_in'] = __( 'The payment lifetime must be between 1 and 2880 minutes, or empty for the Liddie default.', 'liddie-for-woocommerce' );
+					break;
+				default:
+					$errors['enabled'] ??= __( 'A setting is not valid. Check the values and save again.', 'liddie-for-woocommerce' );
+			}
 		}
+		if ( isset( $errors['enabled'] ) && ( isset( $errors['api_key'] ) || isset( $errors['webhook_secret'] ) ) && in_array( SettingsValidator::FIELD_ENABLED, $fields, true ) ) {
+			unset( $errors['enabled'] );
+		}
+		return $errors;
+	}
+
+	/**
+	 * Errors of the save refused in this request, by form field.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function invalid_fields(): array {
+		return self::$invalid;
+	}
+
+	/**
+	 * The form fields with the errors of the last refused save marked inline: aria-invalid on
+	 * the input, the error as the visible description under it.
+	 *
+	 * @param array<array-key, mixed> $fields Form fields.
+	 * @return array<array-key, mixed>
+	 */
+	public static function mark_invalid( array $fields ): array {
+		foreach ( self::$invalid as $key => $message ) {
+			if ( ! isset( $fields[ $key ] ) || ! is_array( $fields[ $key ] ) ) {
+				continue;
+			}
+			$attributes                          = is_array( $fields[ $key ]['custom_attributes'] ?? null ) ? $fields[ $key ]['custom_attributes'] : array();
+			$attributes['aria-invalid']          = 'true';
+			$fields[ $key ]['custom_attributes'] = $attributes;
+			$fields[ $key ]['class']             = trim( ( is_string( $fields[ $key ]['class'] ?? null ) ? $fields[ $key ]['class'] : '' ) . ' liddie-invalid' );
+			$fields[ $key ]['description']       = $message;
+			$fields[ $key ]['desc_tip']          = false;
+		}
+		return $fields;
 	}
 
 	/**

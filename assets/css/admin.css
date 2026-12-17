@@ -146,3 +146,22 @@
 	border-left: 4px solid #dba617;
 	background: #fcf9e8;
 }
+
+/* A field refused by the last save: WordPress's own error red, and the message under it. */
+.liddie-invalid,
+input.liddie-invalid,
+select.liddie-invalid + .select2 .select2-selection {
+	border-color: #d63638 !important;
+	box-shadow: 0 0 0 1px #d63638;
+}
+
+.liddie-invalid ~ .description,
+.forminp .liddie-secret:has(.liddie-invalid) + .description {
+	color: #d63638;
+}
+
+/* The webhook URL warning sits above the field, inside the form column. */
+.liddie-inline-notice {
+	max-width: 760px;
+	margin: 0 0 8px !important;
+}

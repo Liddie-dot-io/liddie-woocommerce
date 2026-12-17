@@ -12,10 +12,12 @@ namespace Liddie\WooCommerce\Tests\Unit;
 use Liddie\WooCommerce\Settings\CheckoutSettingsStore;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Settings\OptionSettingsStore;
+use Liddie\WooCommerce\Settings\SettingsForm;
 use Liddie\WooCommerce\Webhook\WebhookController;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Environment;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Settings;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\SettingsStore;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Settings\SettingsValidator;
 use PHPUnit\Framework\TestCase;
 
 final class SettingsTest extends TestCase {
@@ -121,6 +123,45 @@ final class SettingsTest extends TestCase {
 		$settings = new Settings( true, Environment::Sandbox, self::KEY, self::SECRET, 'st-abcdefgh' );
 		self::assertStringNotContainsString( self::KEY, print_r( $settings, true ) );
 		self::assertStringNotContainsString( self::SECRET, print_r( $settings, true ) );
+	}
+
+	public function test_an_invalid_key_or_secret_does_not_also_claim_they_are_missing(): void {
+		// The audit case: wrong-environment key and non-hex secret with "Enable" ticked.
+		$errors = SettingsForm::field_errors(
+			array( SettingsValidator::FIELD_API_KEY, SettingsValidator::FIELD_WEBHOOK_SECRET, SettingsValidator::FIELD_ENABLED ),
+			'sandbox',
+			'lid_live_0123456789abcdef'
+		);
+		self::assertSame( array( 'api_key', 'webhook_secret' ), array_keys( $errors ) );
+		self::assertStringContainsString( 'other environment', $errors['api_key'] );
+
+		$alone = SettingsForm::field_errors( array( SettingsValidator::FIELD_ENABLED ), 'sandbox', '' );
+		self::assertSame( array( 'enabled' ), array_keys( $alone ), 'with nothing else wrong, the enable error is the real one' );
+	}
+
+	public function test_invalid_fields_are_marked_inline(): void {
+		$fields = SettingsForm::mark_invalid( SettingsForm::fields() );
+		self::assertArrayNotHasKey( 'aria-invalid', $fields['expires_in']['custom_attributes'] ?? array(), 'nothing refused yet' );
+	}
+
+	public function test_the_webhook_secret_placeholder_shows_no_character_of_the_secret(): void {
+		self::configure();
+		$html = SettingsForm::secret_field_html( 'woocommerce_liddie_webhook_secret', 'webhook_secret', array( 'title' => 'Webhook signing secret' ) );
+		self::assertStringNotContainsString( substr( self::SECRET, -4 ), $html );
+		self::assertStringContainsString( 'Stored (hidden)', $html );
+		$key = SettingsForm::secret_field_html( 'woocommerce_liddie_api_key', 'api_key', array( 'title' => 'API key' ) );
+		self::assertStringContainsString( substr( self::KEY, -4 ), $key, 'the key keeps its last characters to tell keys apart' );
+		self::assertStringNotContainsString( self::KEY, $key );
+	}
+
+	public function test_a_webhook_url_liddie_cannot_reach_is_flagged(): void {
+		self::assertFalse( SettingsForm::is_public_https( 'http://127.0.0.1/wp-json/liddie/v1/webhook' ) );
+		self::assertFalse( SettingsForm::is_public_https( 'https://shop.local/wp-json/liddie/v1/webhook' ) );
+		self::assertFalse( SettingsForm::is_public_https( 'http://shop.example.com/wp-json/liddie/v1/webhook' ) );
+		self::assertTrue( SettingsForm::is_public_https( 'https://shop.example.com/wp-json/liddie/v1/webhook' ) );
+		$html = SettingsForm::webhook_url_html( 'f', array( 'title' => 'Webhook URL' ), 'http://127.0.0.1/wp-json/liddie/v1/webhook' );
+		self::assertStringContainsString( 'Liddie cannot reach this address', $html );
+		self::assertStringNotContainsString( 'cannot reach', SettingsForm::webhook_url_html( 'f', array(), 'https://shop.example.com/wp-json/liddie/v1/webhook' ) );
 	}
 
 	public function test_webhook_headers_are_lower_case_with_dashes(): void {
