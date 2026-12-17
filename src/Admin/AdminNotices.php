@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Liddie\WooCommerce\Admin;
 
 use Liddie\WooCommerce\Plugin;
+use Liddie\WooCommerce\Settings\OptionSettingsStore;
 use Liddie\WooCommerce\Store\OrderRepository;
 
 defined( 'ABSPATH' ) || exit;
@@ -177,6 +178,26 @@ final class AdminNotices {
 	}
 
 	/**
+	 * Tells shop managers that the stored settings were refused and the method is hidden.
+	 */
+	private static function render_unusable_notice(): void {
+		$field = OptionSettingsStore::unusable_field();
+		if ( null === $field ) {
+			return;
+		}
+		$url = admin_url( 'admin.php?page=wc-settings&tab=checkout&section=' . Plugin::GATEWAY_ID );
+		echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'Liddie crypto payments are hidden at checkout.', 'liddie-for-woocommerce' ) . '</strong> '
+			. esc_html(
+				sprintf(
+					/* translators: %s: internal name of the refused setting, for example storeId */
+					__( 'A stored Liddie setting (%s) is not valid. Open the Liddie settings, check the values and save them again.', 'liddie-for-woocommerce' ),
+					$field
+				)
+			)
+			. ' <a href="' . esc_url( $url ) . '">' . esc_html__( 'Liddie settings', 'liddie-for-woocommerce' ) . '</a></p></div>';
+	}
+
+	/**
 	 * Shows the notice to shop managers.
 	 */
 	public static function render(): void {
@@ -184,6 +205,7 @@ final class AdminNotices {
 			return;
 		}
 		self::render_review_notice();
+		self::render_unusable_notice();
 		$currency = get_transient( self::CURRENCY_CONFLICT );
 		if ( ! is_string( $currency ) || '' === $currency ) {
 			return;
