@@ -3,3 +3,6 @@
 /.phpunit.cache/
 /.phpunit.result.cache
 *.zip
+# Local secrets never enter git.
+.env
+.env.*
