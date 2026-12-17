@@ -45,9 +45,15 @@ shows a notice.
   `liddie_wc_paid_orders` table, followed by `payment_complete()`; the claim is released if
   WooCommerce fails, so a retry can apply it. Webhook, return page and scheduled check can race
   safely.
-- **Same read-back everywhere.** The return page (throttled, refreshes while the payment is
-  confirming) and the Action Scheduler check (`liddie_wc_reconcile`, every 10 minutes) use the
-  same read-back, so a lost webhook never strands a payment.
+- **Same read-back everywhere.** The return page and the Action Scheduler check
+  (`liddie_wc_reconcile`, every 10 minutes) use the same read-back, so a lost webhook never
+  strands a payment.
+- **Return page polling.** While the payment is awaited, confirming or still being read, the
+  order-received page reloads itself every 15 seconds, at most 40 times (about ten minutes), and
+  reads Liddie at most once every 10 seconds per order. An open tab therefore costs at most 40
+  reads of the merchant's API budget. Polling while the payment is still awaited is deliberate
+  (since 0.3.0): it reverses the earlier choice of sparing that budget, because the page tells
+  the payer it updates when the payment arrives. A partly paid order is not reloaded.
 - **Idempotent creation.** The idempotency key is derived from the store id, the order, the
   attempt, the total and the currency, so a double submit never creates a second payment.
 - **Minimums.** Each coin has a minimum order. The checkout reads the published list once
@@ -59,6 +65,13 @@ shows a notice.
     estimate from the EUR/USD rate that refusal implied (with a 2% margin). Before Liddie has
     stated one, a coin is disabled only when the total is certainly below the minimum at any
     plausible rate, and is then marked "Unavailable" without a figure (never a USD amount).
+
+  On the pay-for-order page the order's own total and currency are used (with a
+  multi-currency plugin they may differ from the store currency); in the checkout, the cart
+  total in the store currency. Totals are compared as exact decimals, and a total that cannot be
+  read disables nothing. When Liddie refuses a total as below the minimum without stating a
+  figure, the core marks that total (and any smaller one) for that coin for 30 minutes, so the
+  next attempt disables the coin before the click.
 
   A list that cannot be read, is malformed or is absurd disables nothing. If Liddie still
   refuses a payment for the amount (`AMOUNT_BELOW_MINIMUM`, or a bare HTTP 400 that the

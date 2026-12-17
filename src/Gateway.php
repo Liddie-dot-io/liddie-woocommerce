@@ -136,7 +136,7 @@ final class Gateway extends \WC_Payment_Gateway {
 			$urls   = new CheckoutUrls( $this->get_return_url( $order ), $order->get_checkout_payment_url() );
 			$result = CoreFactory::core( $choice )->paymentCreator()->start( (string) $order->get_id(), $urls );
 		} catch ( PaymentCreationFailed $e ) {
-			Minimums::learn( $e, $choice );
+			Minimums::remember_refusal( $e, $choice, $order->get_currency(), Minimums::exact_total( $order->get_total( 'edit' ) ) );
 			$order->add_order_note( self::failure_note( $e, $choice, $order->get_currency() ) );
 			if ( self::is_display_currency_conflict( $e ) ) {
 				AdminNotices::flag_display_currency_conflict( $order->get_currency() );

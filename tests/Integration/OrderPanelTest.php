@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Liddie\WooCommerce\Tests\Integration;
 
 use Liddie\WooCommerce\Admin\OrderPanel;
+use Liddie\WooCommerce\Checkout\ReturnPage;
 use Liddie\WooCommerce\CoreFactory;
 use Liddie\WooCommerce\Store\OrderRepository;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
@@ -52,6 +53,8 @@ final class OrderPanelTest extends IntegrationCase {
 		self::assertStringContainsString( "Order total</dt><dd class=\"liddie-order-panel__mismatch\">32.00\u{00A0}EUR", $html );
 		self::assertStringContainsString( 'Does not match the amount Liddie invoiced.', $html );
 		self::assertStringNotContainsString( "(32.00\u{00A0}EUR)", $html );
+		self::assertStringNotContainsString( 'Outstanding', $html, 'paid in full: nothing outstanding, not a zero row' );
+		self::assertNull( ReturnPage::remaining_text( self::fresh( $order ) ), 'nothing due' );
 	}
 
 	public function test_a_matching_invoice_is_not_flagged(): void {
@@ -84,6 +87,15 @@ final class OrderPanelTest extends IntegrationCase {
 
 		self::assertStringContainsString( "0.25\u{00A0}LTC (about 17.50\u{00A0}EUR)", $html, 'Received' );
 		self::assertStringContainsString( "<dt>Outstanding</dt><dd>0.25\u{00A0}LTC (about 17.50\u{00A0}EUR)", $html );
+		self::assertSame(
+			array(
+				'received' => '0.25',
+				'invoiced' => '0.5',
+				'due'      => '0.25',
+				'unit'     => 'LTC',
+			),
+			ReturnPage::remaining_text( self::fresh( $order ) )
+		);
 		self::assertDoesNotMatchRegularExpression( '/\\d [A-Z]{3}/', $html, 'a plain space inside a figure lets the cell wrap the currency alone' );
 	}
 }

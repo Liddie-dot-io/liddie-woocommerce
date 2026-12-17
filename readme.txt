@@ -46,7 +46,7 @@ A payment that does not match (another amount, another currency, another order) 
 This plugin connects to the Liddie API to create and read payments. It is required for the payment method to work.
 
 * Which service: Liddie (https://liddie.io). Production requests go to https://api.liddie.io, sandbox requests to https://sandbox.liddie.io. The payer is redirected to the Liddie payment page on https://dash.liddie.io (production) or https://sandbox.liddie.io (sandbox).
-* When: when a payer places an order with Liddie, when the payer returns to the order page, when Liddie sends a webhook, during the scheduled payment check (every 10 minutes while an order awaits payment), at checkout to read the published minimum order of every coin (one request, without the API key), and when the merchant clicks "Test connection".
+* When: when a payer places an order with Liddie, when the payer returns to the order page (and, while the payment is awaited or confirming, every 15 seconds from that open page, at most 40 times), when Liddie sends a webhook, during the scheduled payment check (every 10 minutes while an order awaits payment), at checkout to read the published minimum order of every coin (one request, without the API key), and when the merchant clicks "Test connection".
 * What is sent: the order total and currency, the chosen coin, the order number, the order id, the platform name and a random store id (so a payment is bound to its order), and the URLs of your store to return the payer to. No payer name, address, email or phone number is sent. The API key is sent in the Authorization header.
 * Terms of service: https://liddie.io/legal/terms and API terms: https://liddie.io/legal/api-terms
 * Privacy policy: https://liddie.io/legal/privacy
@@ -81,7 +81,7 @@ Refund it in the Liddie dashboard (the order panel links to the payment). A cryp
 
 = Why does the checkout say the amount is below the minimum? =
 
-Each coin has a minimum order, because network fees make very small payments uneconomic. The checkout shows each minimum in the store currency ("Minimum 23.00 EUR") and disables a coin whose minimum is above the order total. In a EUR store a coin may at first be marked "Unavailable" without a figure, until Liddie has stated the EUR minimum once. If the payer still reaches a refusal, the checkout explains that the total is below the minimum and asks for another coin or more items.
+Each coin has a minimum order, because network fees make very small payments uneconomic. The checkout shows each minimum in the order currency ("Minimum 23.00 EUR") and disables a coin whose minimum is above the order total. In a EUR store a coin may at first be marked "Unavailable" without a figure, until Liddie has stated the EUR minimum once. If the payer still reaches a refusal, the checkout explains that the total is below the minimum and asks for another coin or more items.
 
 = The checkout says the payment method is not available. =
 

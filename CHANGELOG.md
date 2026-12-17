@@ -11,10 +11,33 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 - PHP 8.6 deprecation: the webhook controller declared a class constant called `NAMESPACE`,
   which PHP 8.6 deprecates. It is now `WebhookController::REST_NAMESPACE`; the webhook
   address (`/wp-json/liddie/v1/webhook`) is unchanged.
+- On the pay-for-order page the coin minimums were judged in the store currency while the total
+  was the order's, so an order in another currency (a multi-currency plugin) could disable the
+  wrong coins or name a figure in the wrong currency. The total and every minimum now use the
+  order currency there, and the total is read as an exact decimal instead of through a float.
+- A below-minimum refusal without a stated figure taught the checkout nothing, so the payer
+  could pick the same coin again. The refusal now marks that total for the coin (core
+  `PublishedMinimums::rememberRefusal()`), and the next attempt disables it before the click.
+- The return page heading said "Unknown" when Liddie had no payment for the order; it now says
+  "Payment not found" (core `Terms::STATUS_PAYMENT_NOT_FOUND`).
 
 ### Changed
 
 - "WC tested up to" is 11.4 (tested with WooCommerce 11.4.1).
+- Bundled core 0.3.0 at 91672d7. The checkout uses the core's `PublishedMinimums::assessAll()`,
+  `assess()` and `rememberRefusal()` instead of its own copies (`Minimums::thresholds()`,
+  `hint()` and `learn()` were removed), and the order panel and return page use the core's
+  `Decimal::subtract()` and `Decimal::fromUnits()` (`ReturnPage::subtract()` was removed).
+- The return page polls while the payment is awaited, not only while it confirms: every 15
+  seconds, at most 40 reloads, one Liddie read per order every 10 seconds at most. This is a
+  deliberate reversal of the 0.2.0 choice of sparing the merchant's API budget (an open tab
+  costs at most 40 reads); the code comment and the README now say so.
+- `bin/annotate-bundle.php` reads its argument from `$_SERVER['argv']`, like the core's
+  bundler, so it runs on PHP 8.6 with `register_argc_argv` off.
+- The PHP 8.6 compatibility test tokenizes every constant declaration (lists such as
+  `const A = 1, NAMESPACE = 2;` and typed constants such as `const string NAMESPACE = ...`) and
+  is itself tested against those forms; `bin/` is scanned too. The Node tests cover the
+  Checkout block's minimum status bands and the cart total's minor-unit shift.
 
 ## [0.3.1] - 2026-12-17
 

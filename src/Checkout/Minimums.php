@@ -14,11 +14,9 @@ use Liddie\WooCommerce\Http\WpTransport;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use LiddieWooCommerce\Vendor\Liddie\Http\Transport;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Environment;
-use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
-use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumHint;
-use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumThreshold;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreationFailed;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PublishedMinimums;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\Decimal;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -36,6 +34,12 @@ defined( 'ABSPATH' ) || exit;
  * or disables a coin, and Liddie's answer to the payment request stays the final word.
  */
 final class Minimums {
+
+	/**
+	 * The total passed to the core when the order or cart total cannot be read exactly: the core
+	 * reads it as no total (status UNKNOWN, nothing disabled, no refusal mark written).
+	 */
+	public const UNKNOWN_TOTAL = '';
 
 	/** Timeout of the scheduled refresh (the core caps any timeout at 5 seconds). */
 	private const REFRESH_TIMEOUT_SECONDS = 5.0;
@@ -59,32 +63,19 @@ final class Minimums {
 	}
 
 	/**
-	 * The minimum of every accepted coin in the store currency, with ONE read of the list.
+	 * An order or cart total as the exact decimal the core compares, never through a float
+	 * format: a plain decimal string as it is (normalized), a number as the shortest decimal
+	 * that round-trips to it (the core's Decimal::fromJsonNumber()). Anything else (negative,
+	 * "1e3", "12,50", NaN, null, an array) is UNKNOWN_TOTAL, which never disables a coin.
 	 *
-	 * @param list<string> $tickers  Accepted tickers.
-	 * @param string       $currency ISO currency of the store.
-	 * @return array<string, MinimumThreshold>
+	 * @param mixed $raw What WooCommerce returned (get_total( 'edit' ) is a string or a float).
 	 */
-	public static function thresholds( array $tickers, string $currency ): array {
-		$service    = self::service();
-		$thresholds = array();
-		foreach ( $tickers as $ticker ) {
-			$thresholds[ $ticker ] = $service->threshold( $ticker, $currency );
+	public static function exact_total( mixed $raw ): string {
+		if ( is_string( $raw ) ) {
+			$text = trim( $raw );
+			return Decimal::isPlainDecimal( $text ) ? Decimal::normalize( $text ) : self::UNKNOWN_TOTAL;
 		}
-		return $thresholds;
-	}
-
-	/**
-	 * Where a total stands for one coin, with the line to show (see MinimumHint).
-	 *
-	 * @param MinimumThreshold $threshold From thresholds().
-	 * @param string|null      $ticker    Ticker.
-	 * @param string           $total     Plain decimal total in the threshold currency.
-	 */
-	public static function hint( MinimumThreshold $threshold, ?string $ticker, string $total ): MinimumHint {
-		$status = PublishedMinimums::status( $threshold, $total );
-		$line   = null === $threshold->amount ? null : Terms::minimumLine( $threshold->amount, $threshold->currency );
-		return new MinimumHint( $ticker, $status, $threshold->amount, $threshold->currency, $line );
+		return Decimal::fromJsonNumber( $raw ) ?? self::UNKNOWN_TOTAL;
 	}
 
 	/**
@@ -95,13 +86,19 @@ final class Minimums {
 	}
 
 	/**
-	 * Remembers what a coded below-minimum refusal stated (the core validates both figures).
+	 * Remembers a below-minimum refusal of an order total (the core's rememberRefusal()): the
+	 * figure Liddie stated when it can be kept, otherwise a short "refused without a figure"
+	 * mark, so the next checkout of that coin, currency and total disables the coin before the
+	 * click. The core validates every figure; anything else is ignored. Never throws.
 	 *
-	 * @param PaymentCreationFailed $failure The core's failure.
-	 * @param string|null           $ticker  The ticker the payment was requested in, when known.
+	 * @param PaymentCreationFailed $failure  The core's failure.
+	 * @param string|null           $ticker   The ticker the payment was requested in, when known.
+	 * @param string                $currency ISO currency of the order.
+	 * @param string                $total    Exact decimal order total, or UNKNOWN_TOTAL.
+	 * @return bool Whether the next checkout of this total shows the coin as below its minimum.
 	 */
-	public static function learn( PaymentCreationFailed $failure, ?string $ticker ): void {
-		self::service()->learn( $failure, $ticker );
+	public static function remember_refusal( PaymentCreationFailed $failure, ?string $ticker, string $currency, string $total ): bool {
+		return self::service()->rememberRefusal( $failure, $ticker, $currency, $total );
 	}
 
 	/**

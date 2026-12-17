@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Liddie\WooCommerce\Admin;
 
 use Liddie\WooCommerce\Checkout\Currencies;
-use Liddie\WooCommerce\Checkout\ReturnPage;
 use Liddie\WooCommerce\CoreFactory;
 use Liddie\WooCommerce\I18n\Messages;
 use Liddie\WooCommerce\Plugin;
@@ -18,7 +17,6 @@ use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Store\OrderRepository;
 use LiddieWooCommerce\Vendor\Liddie\LiddieClient;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
-use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PublishedMinimums;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\Decimal;
 
 defined( 'ABSPATH' ) || exit;
@@ -106,8 +104,8 @@ final class OrderPanel {
 		if ( '' !== $received ) {
 			$share = self::fiat_share( $received, $amount, $basis );
 			self::row( __( 'Received', 'liddie-for-woocommerce' ), $received . ' ' . $currency . ( null === $share ? '' : ' (' . self::about( $share, $unit ) . ')' ) );
-			$due = ReturnPage::subtract( $amount, $received );
-			if ( null !== $due ) {
+			$due = Decimal::subtract( $amount, $received );
+			if ( null !== $due && Decimal::isPositive( $due ) ) {
 				$due_share = self::fiat_share( $due, $amount, $basis );
 				self::row( __( 'Outstanding', 'liddie-for-woocommerce' ), $due . ' ' . $currency . ( null === $due_share ? '' : ' (' . self::about( $due_share, $unit ) . ')' ) );
 			}
@@ -179,12 +177,11 @@ final class OrderPanel {
 		};
 		$p     = $scale( $part );
 		$w     = $scale( $whole );
-		$cents = PublishedMinimums::toUnits( $total, 2, false );
+		$cents = Decimal::toUnits( $total, 2, false );
 		if ( null === $p || null === $w || null === $cents || $w <= 0 || $p > $w ) {
 			return null;
 		}
-		$share = (int) floor( $p / $w * $cents );
-		return intdiv( $share, 100 ) . '.' . str_pad( (string) ( $share % 100 ), 2, '0', STR_PAD_LEFT );
+		return Decimal::fromUnits( (int) floor( $p / $w * $cents ), 2 );
 	}
 
 	/**

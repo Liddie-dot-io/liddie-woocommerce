@@ -109,7 +109,7 @@ final class Messages {
 			CustomerStatus::UnderReview => __( 'Under review', 'liddie-for-woocommerce' ),
 			CustomerStatus::Expired => __( 'Expired', 'liddie-for-woocommerce' ),
 			CustomerStatus::Cancelled => __( 'Cancelled', 'liddie-for-woocommerce' ),
-			CustomerStatus::Unknown => __( 'Unknown', 'liddie-for-woocommerce' ),
+			CustomerStatus::Unknown => __( 'Payment not found', 'liddie-for-woocommerce' ),
 		};
 	}
 

@@ -158,7 +158,7 @@ final class CheckoutTest extends TestCase {
 		self::accept( 'LTC', 'BTC', 'ETH' );
 		self::publish_sandbox();
 		// LTC refused at 4.50 EUR: 4.60 EUR = 5 USD.
-		Minimums::learn( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '5', true, '4.6', 'EUR' ), 'LTC' );
+		self::assertTrue( Minimums::remember_refusal( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '5', true, '4.6', 'EUR' ), 'LTC', 'EUR', '4.50' ) );
 
 		$btc = self::hint_for( 'BTC', '22.00' );
 		self::assertTrue( $btc->isDisabled() );
@@ -173,7 +173,8 @@ final class CheckoutTest extends TestCase {
 	public function test_a_coin_tile_never_breaks_the_minimum_figure_from_its_currency(): void {
 		self::accept( 'LTC', 'BTC' );
 		self::publish_sandbox();
-		Minimums::learn( self::btc_refusal(), 'BTC' );
+		Minimums::remember_refusal( self::btc_refusal(), 'BTC', 'EUR', '22.00' );
+		Wp::$cart_total = 22.0;
 
 		ob_start();
 		CurrencyPicker::render_classic( '' );
@@ -186,7 +187,8 @@ final class CheckoutTest extends TestCase {
 	public function test_the_single_coin_notice_keeps_its_figure_together(): void {
 		self::accept( 'BTC' );
 		self::publish_sandbox();
-		Minimums::learn( self::btc_refusal(), 'BTC' );
+		Minimums::remember_refusal( self::btc_refusal(), 'BTC', 'EUR', '22.00' );
+		Wp::$cart_total = 22.0;
 
 		ob_start();
 		CurrencyPicker::render_classic( '' );
@@ -199,7 +201,7 @@ final class CheckoutTest extends TestCase {
 	public function test_a_minimum_liddie_stated_in_eur_is_exact(): void {
 		self::accept( 'LTC', 'BTC' );
 		self::publish_sandbox();
-		Minimums::learn( self::btc_refusal(), 'BTC' );
+		Minimums::remember_refusal( self::btc_refusal(), 'BTC', 'EUR', '22.00' );
 
 		self::assertTrue( self::hint_for( 'BTC', '22.99' )->isDisabled() );
 		self::assertFalse( self::hint_for( 'BTC', '23.00' )->isDisabled() );
@@ -217,7 +219,7 @@ final class CheckoutTest extends TestCase {
 	public function test_a_refusal_without_usable_figures_teaches_no_rate( PaymentCreationFailed $failure ): void {
 		self::accept( 'LTC', 'ETH' );
 		self::publish_sandbox();
-		Minimums::learn( $failure, null );
+		Minimums::remember_refusal( $failure, null, 'EUR', '4.00' );
 		self::assertNull( self::hint_for( 'ETH', '8.00' )->amount );
 	}
 
@@ -241,6 +243,83 @@ final class CheckoutTest extends TestCase {
 		self::assertFalse( self::hint_for( 'BTC', '1.00' )->isDisabled() );
 		self::assertNull( CurrencyPicker::hint_text( self::hint_for( 'BTC', '1.00' ) ) );
 		self::assertCount( 1, Wp::$http_requests, 'a failed read backs off instead of reading on every render' );
+	}
+
+	public function test_a_certain_refusal_without_a_figure_disables_the_coin_for_that_total(): void {
+		self::accept( 'LTC', 'BTC' );
+		self::publish_sandbox();
+		self::assertFalse( self::hint_for( 'BTC', '22.00' )->isDisabled(), 'fresh list, EUR: 22 EUR is not provably below' );
+
+		// Liddie refused 22.00 EUR in BTC as below the minimum, without stating a figure.
+		$refused = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, true );
+		self::assertTrue( Minimums::remember_refusal( $refused, 'BTC', 'EUR', '22.00' ) );
+
+		self::assertTrue( self::hint_for( 'BTC', '22.00' )->isDisabled(), 'the next checkout of that total disables the coin before the click' );
+		self::assertTrue( self::hint_for( 'BTC', '21.50' )->isDisabled(), 'a smaller total is below too' );
+		self::assertFalse( self::hint_for( 'BTC', '22.01' )->isDisabled(), 'a larger total may meet it: Liddie answers' );
+		self::assertFalse( self::hint_for( 'LTC', '22.00' )->isDisabled(), 'only that coin' );
+		Wp::$cart_total = 22.0;
+		$btc             = array_values( array_filter( CurrencyPicker::choices(), static fn ( array $c ): bool => 'BTC' === $c['ticker'] ) )[0] ?? null;
+		self::assertNotNull( $btc );
+		self::assertTrue( $btc['hint']->isDisabled(), 'the checkout render uses the same core assessment' );
+	}
+
+	/** @return iterable<string, array{PaymentCreationFailed, string}> */
+	public static function refusals_that_mark_nothing(): iterable {
+		yield 'probably the minimum, not certainly' => array( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, false ), '22.00' );
+		yield 'another reason' => array( new PaymentCreationFailed( PaymentCreationFailed::TEMPORARY, 'x' ), '22.00' );
+		yield 'unreadable total' => array( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, true ), Minimums::UNKNOWN_TOTAL );
+		yield 'exponent total' => array( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, true ), '2.2e1' );
+		yield 'absurd total' => array( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, true ), '99999999999' );
+	}
+
+	#[DataProvider( 'refusals_that_mark_nothing' )]
+	public function test_a_refusal_that_proves_nothing_disables_nothing( PaymentCreationFailed $failure, string $total ): void {
+		self::accept( 'LTC', 'BTC' );
+		self::publish_sandbox();
+
+		self::assertFalse( Minimums::remember_refusal( $failure, 'BTC', 'EUR', $total ) );
+		self::assertFalse( self::hint_for( 'BTC', '22.00' )->isDisabled() );
+		self::assertFalse( self::hint_for( 'BTC', '16.00' )->isDisabled(), 'above what the EUR band proves below' );
+	}
+
+	/** @return iterable<string, array{mixed, string}> */
+	public static function raw_totals(): iterable {
+		yield 'string' => array( '22.00', '22' );
+		yield 'string with cents' => array( ' 22.50 ', '22.5' );
+		yield 'float' => array( 22.5, '22.5' );
+		yield 'float sum' => array( 0.1 + 0.2, '0.30000000000000004' );
+		yield 'tiny float' => array( 1.5E-7, '0.00000015' );
+		yield 'int' => array( 40, '40' );
+		yield 'negative' => array( -1.0, Minimums::UNKNOWN_TOTAL );
+		yield 'exponent string' => array( '1e3', Minimums::UNKNOWN_TOTAL );
+		yield 'comma decimal' => array( '12,50', Minimums::UNKNOWN_TOTAL );
+		yield 'not a number' => array( NAN, Minimums::UNKNOWN_TOTAL );
+		yield 'infinite' => array( INF, Minimums::UNKNOWN_TOTAL );
+		yield 'null' => array( null, Minimums::UNKNOWN_TOTAL );
+		yield 'array' => array( array( '22.00' ), Minimums::UNKNOWN_TOTAL );
+		yield 'empty' => array( '', Minimums::UNKNOWN_TOTAL );
+	}
+
+	#[DataProvider( 'raw_totals' )]
+	public function test_a_total_is_read_exactly_or_not_at_all( mixed $raw, string $expected ): void {
+		self::assertSame( $expected, Minimums::exact_total( $raw ) );
+	}
+
+	public function test_an_unreadable_cart_total_disables_no_coin(): void {
+		self::accept( 'LTC', 'BTC' );
+		Wp::$options['woocommerce_currency'] = 'USD';
+		self::publish_sandbox();
+
+		Wp::$cart_total = 'not a number';
+		foreach ( CurrencyPicker::choices() as $choice ) {
+			self::assertFalse( $choice['hint']->isDisabled(), $choice['ticker'] );
+		}
+		self::assertNull( CurrencyPicker::nothing_payable_message() );
+		Wp::$cart_total = 3.0;
+		self::assertSame( 'USD', CurrencyPicker::current_total()[1] );
+		self::assertSame( '3', CurrencyPicker::current_total()[0] );
+		self::assertNotNull( CurrencyPicker::nothing_payable_message(), '3 USD is below every published minimum' );
 	}
 
 	public function test_the_blocks_script_gets_minor_unit_thresholds_and_no_usd_figure_in_a_eur_store(): void {
@@ -277,12 +356,6 @@ final class CheckoutTest extends TestCase {
 	}
 
 	public function test_return_page_names_what_is_still_due_on_a_partial_payment(): void {
-		self::assertSame( '0.28767097', ReturnPage::subtract( '0.57534194', '0.28767097' ) );
-		self::assertSame( '1.5', ReturnPage::subtract( '2', '0.5' ) );
-		self::assertNull( ReturnPage::subtract( '1', '1' ), 'nothing due' );
-		self::assertNull( ReturnPage::subtract( '1', '2' ) );
-		self::assertNull( ReturnPage::subtract( '1e3', '1' ) );
-		self::assertNull( ReturnPage::subtract( '', '0' ) );
 		self::assertSame(
 			CustomerMessages::STATUS_PARTIALLY_PAID . ' Received: 0.28767097 of 0.57534194 USDT. Remaining: 0.28767097 USDT.',
 			ReturnPage::partial_text(
@@ -305,6 +378,9 @@ final class CheckoutTest extends TestCase {
 		self::assertNull( OrderPanel::fiat_share( '2', '1', '42.00' ), 'more than invoiced is not a share' );
 		self::assertNull( OrderPanel::fiat_share( '1', '0', '42.00' ) );
 		self::assertNull( OrderPanel::fiat_share( 'NaN', '1', '42.00' ) );
+		self::assertSame( '0.00', OrderPanel::fiat_share( '0', '1', '42.00' ), 'nothing received is worth nothing' );
+		self::assertSame( '0.05', OrderPanel::fiat_share( '1', '1000', '50.00' ), 'leading zeros of the cents are kept' );
+		self::assertSame( '42.00', OrderPanel::fiat_share( '1', '1', '42' ), 'a whole total gets its cents' );
 	}
 
 	public function test_return_page_heading_says_what_happened_to_the_payment(): void {

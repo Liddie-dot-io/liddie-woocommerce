@@ -26,7 +26,11 @@ final class Wp {
 	/** @var list<array{url: string, args: array<string, mixed>}> Requests the plugin sent. */
 	public static array $http_requests = array();
 
+	/** @var mixed What the cart fake's get_total( 'edit' ) returns (WooCommerce returns a float); null: no cart. */
+	public static mixed $cart_total = null;
+
 	public static function reset(): void {
+		self::$cart_total    = null;
 		self::$options       = array();
 		self::$transients    = array();
 		self::$http_answers  = array();

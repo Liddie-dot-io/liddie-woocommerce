@@ -14,8 +14,7 @@ use Liddie\WooCommerce\Plugin;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumCheck;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumHint;
-use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumThreshold;
-use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PublishedMinimums;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\Decimal;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -28,7 +27,7 @@ defined( 'ABSPATH' ) || exit;
  *   and the choice is checked here against the merchant's list before anything is created.
  *
  * A coin whose minimum order is certainly above the order total is disabled before the click
- * and names its minimum in the store currency ("Minimum 23.00 EUR"); a total that may be below
+ * and names its minimum in the order currency ("Minimum 23.00 EUR"); a total that may be below
  * it shows the minimum without disabling (the core's PublishedMinimums, see Minimums). The
  * server-side refusal of a below-minimum payment stays the final word.
  */
@@ -65,42 +64,55 @@ final class CurrencyPicker {
 	}
 
 	/**
-	 * One entry per accepted coin, with its minimum in the store currency (one read of the
-	 * published list for all of them). No USD figure is exposed to a store priced in another
-	 * currency: the core only gives a figure it can state in the store currency.
+	 * One entry per accepted coin, with where the current total stands against its minimum
+	 * (the core's assessAll(), one read of the published list for all of them). The total and
+	 * every minimum are in ONE currency: the order's on the pay-for-order page, the store's
+	 * otherwise (current_total()). No USD figure is exposed to an order in another currency:
+	 * the core only gives a figure it can state in that currency.
 	 *
-	 * @return list<array{ticker: string, label: string, icon: string, threshold: MinimumThreshold}>
+	 * @return list<array{ticker: string, label: string, icon: string, currency: string, hint: MinimumHint}>
 	 */
 	public static function choices(): array {
-		$accepted   = GatewayOptions::currencies();
-		$thresholds = array() === $accepted ? array() : Minimums::thresholds( $accepted, get_woocommerce_currency() );
-		$choices    = array();
+		$accepted = GatewayOptions::currencies();
+		if ( array() === $accepted ) {
+			return array();
+		}
+		[ $total, $currency ] = self::current_total();
+		$hints                = Minimums::service()->assessAll( $accepted, $currency, $total );
+		$choices              = array();
 		foreach ( $accepted as $ticker ) {
-			$threshold = $thresholds[ $ticker ] ?? null;
-			if ( ! $threshold instanceof MinimumThreshold ) {
+			if ( ! isset( $hints[ $ticker ] ) ) {
 				continue;
 			}
+			$hint      = $hints[ $ticker ];
 			$icon      = Currencies::icon_path( $ticker );
 			$choices[] = array(
-				'ticker'    => $ticker,
-				'label'     => Currencies::label( $ticker ),
-				'icon'      => null === $icon ? '' : Plugin::asset_url( $icon ),
-				'threshold' => $threshold,
+				'ticker'   => $ticker,
+				'label'    => Currencies::label( $ticker ),
+				'icon'     => null === $icon ? '' : Plugin::asset_url( $icon ),
+				'currency' => $currency,
+				'hint'     => $hint,
 			);
 		}
 		return $choices;
 	}
 
 	/**
-	 * The choices for the blocks script: plain data, the thresholds in minor units so the
-	 * script only compares integers (it does no other arithmetic).
+	 * The choices for the blocks script: plain data, the thresholds (the core's threshold(), in
+	 * the currency of choices()) in minor units, so the script only compares integers with the
+	 * cart total it reads itself (it does no other arithmetic).
 	 *
 	 * @return list<array{ticker: string, label: string, icon: string, minimum: array{amount: string|null, currency: string, decimals: int, belowUnits: int|null, hintUnits: int|null}}>
 	 */
 	public static function script_choices(): array {
-		$out = array();
-		foreach ( self::choices() as $choice ) {
-			$threshold = $choice['threshold'];
+		$choices = self::choices();
+		if ( array() === $choices ) {
+			return array();
+		}
+		$service = Minimums::service();
+		$out     = array();
+		foreach ( $choices as $choice ) {
+			$threshold = $service->threshold( $choice['ticker'], $choice['currency'] );
 			$out[]     = array(
 				'ticker'  => $choice['ticker'],
 				'label'   => $choice['label'],
@@ -127,9 +139,8 @@ final class CurrencyPicker {
 		if ( array() === $choices ) {
 			return null;
 		}
-		[ $total ] = self::current_total();
 		foreach ( $choices as $choice ) {
-			if ( ! self::hint( $choice, $total )->isDisabled() ) {
+			if ( ! $choice['hint']->isDisabled() ) {
 				return null;
 			}
 		}
@@ -137,33 +148,35 @@ final class CurrencyPicker {
 	}
 
 	/**
-	 * Total currently being paid: the order on the pay-for-order page, otherwise the cart.
+	 * Total currently being paid, with its currency: the order's total in the ORDER currency on
+	 * the pay-for-order page (it may differ from the store currency, for example with a
+	 * multi-currency plugin), otherwise the cart total in the store currency. The total is the
+	 * exact decimal WooCommerce holds (Minimums::exact_total()), or Minimums::UNKNOWN_TOTAL when
+	 * it cannot be read, which never disables a coin.
 	 *
-	 * @return array{0: string, 1: string} [plain decimal total, ISO currency]
+	 * @return array{0: string, 1: string} [exact decimal total or UNKNOWN_TOTAL, ISO currency]
 	 */
 	public static function current_total(): array {
-		$currency = get_woocommerce_currency();
 		$query    = get_query_var( 'order-pay' );
 		$order_id = is_scalar( $query ) ? absint( $query ) : 0;
 		if ( $order_id > 0 ) {
 			$order = wc_get_order( $order_id );
 			if ( $order instanceof \WC_Order ) {
-				return array( number_format( (float) $order->get_total( 'edit' ), 2, '.', '' ), $order->get_currency() );
+				return array( Minimums::exact_total( $order->get_total( 'edit' ) ), $order->get_currency() );
 			}
 		}
-		$cart  = function_exists( 'WC' ) ? WC()->cart : null;
-		$total = $cart instanceof \WC_Cart ? (float) $cart->get_total( 'edit' ) : 0.0;
-		return array( number_format( $total, 2, '.', '' ), $currency );
+		$cart = function_exists( 'WC' ) ? WC()->cart : null;
+		return array( $cart instanceof \WC_Cart ? Minimums::exact_total( $cart->get_total( 'edit' ) ) : Minimums::UNKNOWN_TOTAL, get_woocommerce_currency() );
 	}
 
 	/**
-	 * Where the total stands for one choice.
+	 * Where another total stands for one choice, in the choice's currency (the core's assess()).
 	 *
-	 * @param array{ticker: string, label: string, icon: string, threshold: MinimumThreshold} $choice Choice.
-	 * @param string                                                                          $total  Plain decimal total.
+	 * @param array{ticker: string, label: string, icon: string, currency: string, hint: MinimumHint} $choice Choice.
+	 * @param string                                                                                  $total  Exact decimal total in the choice's currency.
 	 */
 	public static function hint( array $choice, string $total ): MinimumHint {
-		return Minimums::hint( $choice['threshold'], $choice['ticker'], $total );
+		return Minimums::service()->assess( $choice['ticker'], $choice['currency'], $total );
 	}
 
 	/**
@@ -176,21 +189,18 @@ final class CurrencyPicker {
 		if ( '' !== trim( $description ) ) {
 			echo '<div class="liddie-checkout__description">' . wp_kses_post( wpautop( wptexturize( $description ) ) ) . '</div>';
 		}
-		$choices   = self::choices();
-		[ $total ] = self::current_total();
+		$choices = self::choices();
 
 		if ( count( $choices ) > 1 ) {
 			$first_enabled = null;
-			$hints         = array();
 			foreach ( $choices as $choice ) {
-				$hints[ $choice['ticker'] ] = self::hint( $choice, $total );
-				if ( null === $first_enabled && ! $hints[ $choice['ticker'] ]->isDisabled() ) {
+				if ( null === $first_enabled && ! $choice['hint']->isDisabled() ) {
 					$first_enabled = $choice['ticker'];
 				}
 			}
 			echo '<fieldset class="liddie-currencies"><legend class="liddie-currencies__legend">' . esc_html( Messages::choose_coin() ) . '</legend>';
 			foreach ( $choices as $choice ) {
-				$hint = $hints[ $choice['ticker'] ];
+				$hint = $choice['hint'];
 				self::render_choice( $choice, $hint->isDisabled(), self::hint_text( $hint ), $choice['ticker'] === $first_enabled );
 			}
 			echo '</fieldset>';
@@ -199,7 +209,7 @@ final class CurrencyPicker {
 			}
 		} elseif ( 1 === count( $choices ) ) {
 			$choice = $choices[0];
-			$hint   = self::hint( $choice, $total );
+			$hint   = $choice['hint'];
 			echo '<p class="liddie-single">';
 			if ( '' !== $choice['icon'] ) {
 				echo '<img class="liddie-currency__icon" src="' . esc_url( $choice['icon'] ) . '" alt="" width="20" height="20" />';
@@ -225,10 +235,10 @@ final class CurrencyPicker {
 	/**
 	 * One radio choice.
 	 *
-	 * @param array{ticker: string, label: string, icon: string, threshold: MinimumThreshold} $choice   Choice.
-	 * @param bool                                                                            $disabled Whether the total is certainly below its minimum.
-	 * @param string|null                                                                     $hint     Line under the name, if any.
-	 * @param bool                                                                            $checked  Whether it is preselected.
+	 * @param array{ticker: string, label: string, icon: string, currency: string, hint: MinimumHint} $choice   Choice.
+	 * @param bool                                                                                    $disabled Whether the total is certainly below its minimum.
+	 * @param string|null                                                                             $hint     Line under the name, if any.
+	 * @param bool                                                                                    $checked  Whether it is preselected.
 	 */
 	private static function render_choice( array $choice, bool $disabled, ?string $hint, bool $checked ): void {
 		$id = 'liddie-currency-' . strtolower( $choice['ticker'] );
@@ -249,7 +259,7 @@ final class CurrencyPicker {
 	/**
 	 * The line under a coin: "Minimum 23.00 EUR" when the total is below or possibly below a
 	 * known figure, "Unavailable" when it is certainly below a minimum that is not known in the
-	 * store currency, otherwise nothing.
+	 * order currency, otherwise nothing.
 	 *
 	 * @param MinimumHint $hint Where the total stands.
 	 */
@@ -265,26 +275,21 @@ final class CurrencyPicker {
 
 	/**
 	 * The notice when no accepted coin can take the total: names the lowest minimum when every
-	 * coin has a figure in the store currency (the payer's one below-minimum sentence).
+	 * coin has a figure in the choices' currency (the payer's one below-minimum sentence).
 	 *
-	 * @param list<array{ticker: string, label: string, icon: string, threshold: MinimumThreshold}> $choices Choices.
+	 * @param list<array{ticker: string, label: string, icon: string, currency: string, hint: MinimumHint}> $choices Choices.
 	 */
 	private static function all_below_text( array $choices ): string {
 		$lowest = null;
 		foreach ( $choices as $choice ) {
-			$threshold = $choice['threshold'];
-			$units     = null === $threshold->amount ? null : PublishedMinimums::toUnits( $threshold->amount, $threshold->decimals, true );
-			if ( null === $units ) {
-				$lowest = null;
-				break;
+			$hint = $choice['hint'];
+			if ( null === $hint->amount || ! Decimal::isPlainDecimal( $hint->amount ) ) {
+				return Messages::below_minimum( null );
 			}
-			if ( null === $lowest || $units < $lowest[0] ) {
-				$lowest = array( $units, $threshold );
+			if ( null === $lowest || Decimal::compare( $hint->amount, $lowest[0] ) < 0 ) {
+				$lowest = array( $hint->amount, $hint->currency );
 			}
 		}
-		if ( null === $lowest || null === $lowest[1]->amount ) {
-			return Messages::below_minimum( null );
-		}
-		return Messages::below_minimum( array( $lowest[1]->amount, $lowest[1]->currency ) );
+		return Messages::below_minimum( $lowest );
 	}
 }

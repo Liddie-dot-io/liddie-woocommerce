@@ -170,11 +170,80 @@ final class OrderFlowTest extends IntegrationCase {
 		wc_clear_notices();
 
 		// Once Liddie stated a minimum in EUR, the lowest one is named.
-		Minimums::learn( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '5', true, '4.6', 'EUR' ), 'LTC' );
+		self::assertTrue( Minimums::remember_refusal( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '5', true, '4.6', 'EUR' ), 'LTC', 'EUR', '4.50' ) );
 		self::assertSame( 'failure', ( new Gateway() )->process_payment( $order->get_id() )['result'] );
 		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '4.60', 'EUR' ), wc_get_notices( 'error' )[0]['notice'] ?? null, 'the lowest minimum of the accepted coins' );
 		self::assertSame( array(), array_values( array_filter( array_column( $this->api->requests, 'path' ), static fn ( string $p ): bool => '/api/v1/payments' === $p ) ) );
 		set_query_var( 'order-pay', '' );
+	}
+
+	/**
+	 * The accepted coin of the current checkout, as CurrencyPicker::choices() builds it.
+	 *
+	 * @return array{ticker: string, label: string, icon: string, currency: string, hint: \LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumHint}
+	 */
+	private static function choice( string $ticker ): array {
+		$choice = array_values( array_filter( CurrencyPicker::choices(), static fn ( array $c ): bool => $ticker === $c['ticker'] ) )[0] ?? null;
+		self::assertNotNull( $choice, $ticker );
+		return $choice;
+	}
+
+	public function test_the_pay_for_order_page_judges_the_order_total_in_the_order_currency(): void {
+		// The lab store is priced in EUR; this order is in USD (a multi-currency plugin, or a
+		// store that changed its currency after the order was placed).
+		self::assertSame( 'EUR', get_woocommerce_currency() );
+		$order = $this->order( '20.00', 'USD' );
+		set_query_var( 'order-pay', (string) $order->get_id() );
+		$usd_store = static fn (): string => 'USD';
+		try {
+			self::assertSame( array( '20', 'USD' ), CurrencyPicker::current_total() );
+			$usdt = self::choice( 'USDT_TRC20' );
+			self::assertSame( 'USD', $usdt['currency'] );
+			self::assertTrue( $usdt['hint']->isDisabled(), '20 USD is below the 25 USD minimum' );
+			self::assertSame( 'Minimum 25.00 USD', CurrencyPicker::hint_text( $usdt['hint'] ) );
+			self::assertFalse( self::choice( 'LTC' )['hint']->isDisabled() );
+
+			// The other way round: a USD store, an order in EUR. No USD figure reaches the payer
+			// of a EUR order, and 20 EUR is not provably below 25 USD.
+			add_filter( 'woocommerce_currency', $usd_store );
+			$eur_order = $this->order( '20.00', 'EUR' );
+			set_query_var( 'order-pay', (string) $eur_order->get_id() );
+			self::assertSame( array( '20', 'EUR' ), CurrencyPicker::current_total() );
+			$usdt = self::choice( 'USDT_TRC20' );
+			self::assertSame( 'EUR', $usdt['currency'] );
+			self::assertFalse( $usdt['hint']->isDisabled() );
+			self::assertNull( CurrencyPicker::hint_text( $usdt['hint'] ) );
+			ob_start();
+			CurrencyPicker::render_classic( '' );
+			self::assertDoesNotMatchRegularExpression( '/\bUSD\b/', (string) ob_get_clean(), 'no USD figure for a EUR order' );
+		} finally {
+			remove_filter( 'woocommerce_currency', $usd_store );
+			set_query_var( 'order-pay', '' );
+		}
+	}
+
+	public function test_a_coded_refusal_without_a_figure_disables_the_coin_on_the_next_attempt(): void {
+		$order                          = $this->order( '22.00', 'EUR' );
+		$_POST[ CurrencyPicker::FIELD ] = 'USDT_TRC20';
+		$this->api->overrides['POST /api/v1/payments'] = static fn (): array => RoutedTransport::below_minimum(
+			array(
+				'message'         => 'Amount below the minimum',
+				'minimumAmount'   => null,
+				'minimumCurrency' => null,
+				'minimumUsd'      => null,
+			)
+		);
+		set_query_var( 'order-pay', (string) $order->get_id() );
+		try {
+			self::assertFalse( self::choice( 'USDT_TRC20' )['hint']->isDisabled(), 'before: 22 EUR is not provably below 25 USD' );
+
+			self::assertSame( 'failure', ( new Gateway() )->process_payment( $order->get_id() )['result'] );
+
+			self::assertTrue( self::choice( 'USDT_TRC20' )['hint']->isDisabled(), 'Liddie refused this total: the coin is disabled before the next click' );
+			self::assertFalse( self::choice( 'LTC' )['hint']->isDisabled() );
+		} finally {
+			set_query_var( 'order-pay', '' );
+		}
 	}
 
 	public function test_a_payable_order_with_no_choice_still_asks_for_one(): void {

@@ -186,7 +186,7 @@ final class MessagesTest extends TestCase {
 			'Payment expired',
 			'Payment cancelled',
 			'Payment under review',
-			'Payment not found',
+			"__( 'Unknown'",
 			'Confirming payment',
 			'Waiting for the payment',
 			'Confirming on the network',

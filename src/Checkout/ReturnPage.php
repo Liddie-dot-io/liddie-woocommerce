@@ -15,6 +15,7 @@ use Liddie\WooCommerce\Plugin;
 use Liddie\WooCommerce\Store\OrderRepository;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\Decimal;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -29,7 +30,7 @@ final class ReturnPage {
 	/** Seconds between two read-backs of the same unpaid order from this page. */
 	private const THROTTLE_SECONDS = 10;
 
-	/** While the payment is still being confirmed, the page reloads itself after this many seconds. */
+	/** While the payment is awaited, confirming or being read, the page reloads itself after this many seconds. */
 	public const REFRESH_SECONDS = 15;
 
 	/** At most this many automatic reloads (about ten minutes), so an abandoned tab stops reading Liddie. */
@@ -283,8 +284,8 @@ final class ReturnPage {
 		$invoiced = OrderRepository::meta_string( $order, OrderRepository::META_AMOUNT );
 		$received = OrderRepository::meta_string( $order, OrderRepository::META_AMOUNT_PAID );
 		$unit     = OrderRepository::meta_string( $order, OrderRepository::META_CURRENCY );
-		$due      = self::subtract( $invoiced, $received );
-		if ( null === $due || 1 !== preg_match( '/^[A-Z0-9_]{2,20}$/D', $unit ) ) {
+		$due      = Decimal::subtract( $invoiced, $received );
+		if ( null === $due || ! Decimal::isPositive( $due ) || 1 !== preg_match( '/^[A-Z0-9_]{2,20}$/D', $unit ) ) {
 			return null;
 		}
 		return array(
@@ -313,26 +314,6 @@ final class ReturnPage {
 	}
 
 	/**
-	 * Exact a - b for plain decimals with at most 8 decimals; null when b >= a or a value is unusable.
-	 *
-	 * @param string $a Minuend.
-	 * @param string $b Subtrahend.
-	 */
-	public static function subtract( string $a, string $b ): ?string {
-		$pattern = '/^(\d{1,10})(?:\.(\d{1,8}))?$/D';
-		if ( 1 !== preg_match( $pattern, $a, $x ) || 1 !== preg_match( $pattern, $b, $y ) ) {
-			return null;
-		}
-		$scaled = static fn ( string $whole, string $fraction ): int => (int) $whole * 100000000 + (int) str_pad( $fraction, 8, '0' );
-		$diff   = $scaled( $x[1], $x[2] ?? '' ) - $scaled( $y[1], $y[2] ?? '' );
-		if ( $diff <= 0 ) {
-			return null;
-		}
-		$text = intdiv( $diff, 100000000 ) . '.' . str_pad( (string) ( $diff % 100000000 ), 8, '0', STR_PAD_LEFT );
-		return rtrim( rtrim( $text, '0' ), '.' );
-	}
-
-	/**
 	 * What the payer reads while the order is not paid yet.
 	 *
 	 * @param string $stage      AWAITING, PARTIAL, CONFIRMING or CHECKING.
@@ -352,9 +333,13 @@ final class ReturnPage {
 	}
 
 	/**
-	 * Reloads the page while the payment is being confirmed, without JavaScript, at most
-	 * MAX_REFRESHES times. Each reload goes through the same throttled read-back. A partly paid
-	 * order is not reloaded: the payer has to send the rest first.
+	 * Reloads the page, without JavaScript, while the payment is awaited (nothing arrived yet:
+	 * the payer may have just sent it), confirming or still being read, at most MAX_REFRESHES
+	 * times (about ten minutes). Each reload goes through the same throttled read-back
+	 * (THROTTLE_SECONDS), so an open tab costs at most MAX_REFRESHES reads of the merchant's API
+	 * budget. Reloading while awaiting payment is deliberate: it reverses the 0.2.0 choice of
+	 * sparing that budget, because the awaiting sentence promises the page updates when the
+	 * payment arrives. A partly paid order is not reloaded: the payer has to send the rest first.
 	 */
 	public static function refresh_while_processing(): void {
 		foreach ( self::$statuses as $order_id => $status ) {

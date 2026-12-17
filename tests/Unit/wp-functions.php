@@ -24,6 +24,18 @@ class WP_REST_Request {
 	public function get_headers(): array { return $this->headers; }
 }
 
+class WC_Cart {
+	public function get_total( string $context = 'view' ): mixed { return Wp::$cart_total; }
+}
+
+/** The WooCommerce main object, with a cart only while Wp::$cart_total is set. */
+function WC(): object {
+	return new class() {
+		public ?WC_Cart $cart;
+		public function __construct() { $this->cart = null === Wp::$cart_total ? null : new WC_Cart(); }
+	};
+}
+
 function __( string $text, string $domain = 'default' ): string { return $text; }
 function esc_html__( string $text, string $domain = 'default' ): string { return htmlspecialchars( $text, ENT_QUOTES ); }
 function esc_attr__( string $text, string $domain = 'default' ): string { return htmlspecialchars( $text, ENT_QUOTES ); }

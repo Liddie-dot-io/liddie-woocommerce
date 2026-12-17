@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-17T17:54:58+00:00\n"
+"POT-Creation-Date: 2026-12-17T21:13:07+00:00\n"
 "Project-Id-Version: Liddie Crypto Payments for WooCommerce 0.3.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/liddie-for-woocommerce\n"
 "X-Domain: liddie-for-woocommerce\n"
@@ -33,7 +33,7 @@ msgstr ""
 
 #. Author of the plugin
 #: liddie-for-woocommerce.php:10
-#: src/I18n/Messages.php:47
+#: src/I18n/Messages.php:60
 #: src/Settings/SettingsForm.php:172
 msgid "Liddie"
 msgstr ""
@@ -85,127 +85,127 @@ msgstr ""
 msgid "You are not allowed to change payment settings."
 msgstr ""
 
-#: src/Admin/OrderPanel.php:58
+#: src/Admin/OrderPanel.php:56
 msgid "Liddie payment"
 msgstr ""
 
-#: src/Admin/OrderPanel.php:81
+#: src/Admin/OrderPanel.php:79
 msgid "Needs review: read the order notes, then use the order action \"Mark the Liddie review as done\"."
 msgstr ""
 
-#: src/Admin/OrderPanel.php:84
+#: src/Admin/OrderPanel.php:82
 msgid "No Liddie payment was created for this order yet."
 msgstr ""
 
-#: src/Admin/OrderPanel.php:88
+#: src/Admin/OrderPanel.php:86
 msgid "Status"
 msgstr ""
 
-#: src/Admin/OrderPanel.php:88
+#: src/Admin/OrderPanel.php:86
 msgid "Not read yet"
 msgstr ""
 
-#: src/Admin/OrderPanel.php:90
+#: src/Admin/OrderPanel.php:88
 msgid "Currency"
 msgstr ""
 
-#: src/Admin/OrderPanel.php:98
+#: src/Admin/OrderPanel.php:96
 msgid "Invoiced"
 msgstr ""
 
-#: src/Admin/OrderPanel.php:101
+#: src/Admin/OrderPanel.php:99
 msgid "Order total"
 msgstr ""
 
-#: src/Admin/OrderPanel.php:103
+#: src/Admin/OrderPanel.php:101
 msgid "Does not match the amount Liddie invoiced."
 msgstr ""
 
-#: src/Admin/OrderPanel.php:108
+#: src/Admin/OrderPanel.php:106
 msgid "Received"
 msgstr ""
 
-#: src/Admin/OrderPanel.php:112
+#: src/Admin/OrderPanel.php:110
 msgid "Outstanding"
 msgstr ""
 
-#: src/Admin/OrderPanel.php:116
+#: src/Admin/OrderPanel.php:114
 msgid "Payment id"
 msgstr ""
 
-#: src/Admin/OrderPanel.php:118
+#: src/Admin/OrderPanel.php:116
 msgid "Paid by"
 msgstr ""
 
-#: src/Admin/OrderPanel.php:121
+#: src/Admin/OrderPanel.php:119
 msgid "Earlier payments"
 msgstr ""
 
 #. translators: 1: amount, for example 21.00; 2: currency, for example EUR
-#: src/Admin/OrderPanel.php:199
+#: src/Admin/OrderPanel.php:196
 #, php-format
 msgid "about %1$s %2$s"
 msgstr ""
 
-#: src/Admin/OrderPanel.php:217
+#: src/Admin/OrderPanel.php:214
 msgid "Check the Liddie payment now"
 msgstr ""
 
-#: src/Admin/OrderPanel.php:219
+#: src/Admin/OrderPanel.php:216
 msgid "Mark the Liddie review as done"
 msgstr ""
 
 #. translators: 1: name of the shop manager; 2: status word, for example Paid or Confirming
-#: src/Admin/OrderPanel.php:237
+#: src/Admin/OrderPanel.php:234
 #, php-format
 msgid "Liddie payment checked by %1$s: %2$s."
 msgstr ""
 
 #. translators: %s: name of the shop manager
-#: src/Admin/OrderPanel.php:257
+#: src/Admin/OrderPanel.php:254
 #, php-format
 msgid "Liddie review marked as done by %s."
 msgstr ""
 
-#: src/Admin/OrderPanel.php:307
+#: src/Admin/OrderPanel.php:304
 msgid "Failed"
 msgstr ""
 
 #. translators: %s: coin name, for example USDT (Tron)
-#: src/Checkout/CurrencyPicker.php:210
-#: assets/js/blocks.js:222
+#: src/Checkout/CurrencyPicker.php:220
+#: assets/js/blocks.js:232
 #, js-format,php-format
 msgid "You pay in %s."
 msgstr ""
 
-#: src/Checkout/CurrencyPicker.php:221
-#: assets/js/blocks.js:237
+#: src/Checkout/CurrencyPicker.php:231
+#: assets/js/blocks.js:247
 msgid "You will complete the payment on a secure Liddie payment page. Your order is confirmed once the payment is received."
 msgstr ""
 
-#: src/Checkout/ReturnPage.php:201
+#: src/Checkout/ReturnPage.php:208
 msgid "Pay for this order"
 msgstr ""
 
-#: src/Checkout/ReturnPage.php:207
+#: src/Checkout/ReturnPage.php:214
 msgid "Return to the payment page"
 msgstr ""
 
 #. translators: 1: amount received; 2: amount invoiced; 3: still due; 4: coin ticker, for example LTC
-#: src/Checkout/ReturnPage.php:301
+#: src/Checkout/ReturnPage.php:308
 #, php-format
 msgid "Received: %1$s of %2$s %4$s. Remaining: %3$s %4$s."
 msgstr ""
 
-#: src/Checkout/ReturnPage.php:341
+#: src/Checkout/ReturnPage.php:328
 msgid "Your payment is being confirmed on the network. This can take a while; you will receive an email when your order is confirmed."
 msgstr ""
 
-#: src/Checkout/ReturnPage.php:343
+#: src/Checkout/ReturnPage.php:330
 msgid "We are checking your payment. This page will update in a moment."
 msgstr ""
 
-#: src/Checkout/ReturnPage.php:344
+#: src/Checkout/ReturnPage.php:331
 msgid "We could not confirm your payment yet. You will receive an email when your order is confirmed."
 msgstr ""
 
@@ -214,12 +214,12 @@ msgid "Accept Bitcoin, Ethereum, USDT, USDC and other crypto. Orders are marked 
 msgstr ""
 
 #: src/Gateway.php:126
-#: src/I18n/Messages.php:142
+#: src/I18n/Messages.php:155
 msgid "This order cannot be paid. Please contact the store."
 msgstr ""
 
 #: src/Gateway.php:148
-#: src/I18n/Messages.php:167
+#: src/I18n/Messages.php:180
 msgid "The payment could not be started. Please try again or choose another payment method."
 msgstr ""
 
@@ -303,210 +303,210 @@ msgstr ""
 msgid "The Liddie payment was not started. %1$s %2$s Details are in WooCommerce > Status > Logs, source liddie-for-woocommerce."
 msgstr ""
 
-#: src/I18n/Messages.php:33
+#: src/I18n/Messages.php:46
 #: assets/js/blocks.js:26
 msgid "Pay with crypto"
 msgstr ""
 
-#: src/I18n/Messages.php:40
+#: src/I18n/Messages.php:53
 msgid "Pay with Bitcoin, Ethereum, USDT, USDC and other crypto from your own wallet. You choose the coin and network before you pay."
 msgstr ""
 
-#: src/I18n/Messages.php:54
-#: assets/js/blocks.js:202
+#: src/I18n/Messages.php:67
+#: assets/js/blocks.js:212
 msgid "Choose a coin"
 msgstr ""
 
-#: src/I18n/Messages.php:61
-#: assets/js/blocks.js:89
+#: src/I18n/Messages.php:74
+#: assets/js/blocks.js:99
 msgid "Unavailable"
 msgstr ""
 
 #. translators: 1: minimum amount, for example 23.00; 2: store currency, for example EUR
-#: src/I18n/Messages.php:78
-#: assets/js/blocks.js:87
+#: src/I18n/Messages.php:91
+#: assets/js/blocks.js:97
 #, js-format,php-format
 msgid "Minimum %1$s %2$s"
 msgstr ""
 
-#: src/I18n/Messages.php:91
+#: src/I18n/Messages.php:104
 msgid "Paid"
 msgstr ""
 
-#: src/I18n/Messages.php:92
+#: src/I18n/Messages.php:105
 msgid "Confirming"
 msgstr ""
 
-#: src/I18n/Messages.php:93
+#: src/I18n/Messages.php:106
 msgid "Awaiting payment"
 msgstr ""
 
-#: src/I18n/Messages.php:94
+#: src/I18n/Messages.php:107
 msgid "Partially paid"
 msgstr ""
 
-#: src/I18n/Messages.php:95
+#: src/I18n/Messages.php:108
 msgid "Underpaid"
 msgstr ""
 
-#: src/I18n/Messages.php:96
+#: src/I18n/Messages.php:109
 msgid "Under review"
 msgstr ""
 
-#: src/I18n/Messages.php:97
+#: src/I18n/Messages.php:110
 msgid "Expired"
 msgstr ""
 
-#: src/I18n/Messages.php:98
+#: src/I18n/Messages.php:111
 msgid "Cancelled"
 msgstr ""
 
-#: src/I18n/Messages.php:99
-msgid "Unknown"
+#: src/I18n/Messages.php:112
+msgid "Payment not found"
 msgstr ""
 
 #. translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR
-#: src/I18n/Messages.php:113
-#: assets/js/blocks.js:112
+#: src/I18n/Messages.php:126
+#: assets/js/blocks.js:122
 #, js-format,php-format
 msgid "This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order."
 msgstr ""
 
-#: src/I18n/Messages.php:118
-#: assets/js/blocks.js:113
+#: src/I18n/Messages.php:131
+#: assets/js/blocks.js:123
 msgid "This amount is below the minimum for the selected payment method. Choose another payment method or add items to your order."
 msgstr ""
 
-#: src/I18n/Messages.php:125
-#: assets/js/blocks.js:181
+#: src/I18n/Messages.php:138
+#: assets/js/blocks.js:191
 msgid "Choose the coin you want to pay with."
 msgstr ""
 
-#: src/I18n/Messages.php:139
+#: src/I18n/Messages.php:152
 msgid "This payment method is not available right now. Please choose another payment method."
 msgstr ""
 
-#: src/I18n/Messages.php:144
+#: src/I18n/Messages.php:157
 msgid "This payment method does not support the currency of this order."
 msgstr ""
 
-#: src/I18n/Messages.php:146
+#: src/I18n/Messages.php:159
 msgid "This order total cannot be paid with this payment method."
 msgstr ""
 
 #. translators: %s: the minimum amount in US dollars, for example 25.00
-#: src/I18n/Messages.php:156
+#: src/I18n/Messages.php:169
 #, php-format
 msgid "This amount may be below the minimum for the selected payment method (%s USD). Choose another payment method or add items to your order."
 msgstr ""
 
-#: src/I18n/Messages.php:159
+#: src/I18n/Messages.php:172
 msgid "This amount may be below the minimum for the selected payment method. Choose another payment method or add items to your order."
 msgstr ""
 
-#: src/I18n/Messages.php:163
+#: src/I18n/Messages.php:176
 msgid "Your order changed after the payment started. Please contact the store."
 msgstr ""
 
-#: src/I18n/Messages.php:165
+#: src/I18n/Messages.php:178
 msgid "The payment could not be started right now. Please try again in a few minutes."
 msgstr ""
 
-#: src/I18n/Messages.php:178
+#: src/I18n/Messages.php:191
 msgid "Thank you. Your payment was received and your order is confirmed."
 msgstr ""
 
-#: src/I18n/Messages.php:179
+#: src/I18n/Messages.php:192
 msgid "Your payment is being confirmed on the network. This page will update when it is complete."
 msgstr ""
 
-#: src/I18n/Messages.php:180
+#: src/I18n/Messages.php:193
 msgid "We have not received your payment yet. If you already sent it, this page will update when it arrives; otherwise return to the payment page to complete it."
 msgstr ""
 
-#: src/I18n/Messages.php:181
+#: src/I18n/Messages.php:194
 msgid "Part of your payment was received, but the order total is not covered yet. Return to the payment page to send the remaining amount."
 msgstr ""
 
-#: src/I18n/Messages.php:182
+#: src/I18n/Messages.php:195
 msgid "Your payment was received but it is less than the order total. The store will contact you."
 msgstr ""
 
-#: src/I18n/Messages.php:183
+#: src/I18n/Messages.php:196
 msgid "Your payment was received and is being reviewed by the store."
 msgstr ""
 
-#: src/I18n/Messages.php:184
+#: src/I18n/Messages.php:197
 msgid "The payment expired before it was completed. You can pay the order again."
 msgstr ""
 
-#: src/I18n/Messages.php:185
+#: src/I18n/Messages.php:198
 msgid "The payment was cancelled. You can pay the order again."
 msgstr ""
 
-#: src/I18n/Messages.php:186
+#: src/I18n/Messages.php:199
 msgid "We could not find a payment for this order."
 msgstr ""
 
 #. translators: %s: environment name, sandbox or production
-#: src/I18n/Messages.php:201
+#: src/I18n/Messages.php:214
 #, php-format
 msgid "Connected to Liddie (%s). The API key is valid and can read payments."
 msgstr ""
 
-#: src/I18n/Messages.php:202
+#: src/I18n/Messages.php:215
 msgid "Enter your Liddie API key."
 msgstr ""
 
 #. translators: %s: the key prefix, lid_test_ or lid_live_
-#: src/I18n/Messages.php:204
+#: src/I18n/Messages.php:217
 #, php-format
 msgid "The API key is malformed. It must start with %s and contain no spaces or hidden characters."
 msgstr ""
 
 #. translators: 1: environment name, sandbox or production; 2: the key prefix, lid_test_ or lid_live_
-#: src/I18n/Messages.php:206
+#: src/I18n/Messages.php:219
 #, php-format
 msgid "This key belongs to the other environment. In %1$s mode use a key that starts with %2$s."
 msgstr ""
 
-#: src/I18n/Messages.php:207
+#: src/I18n/Messages.php:220
 msgid "Liddie rejected the API key. It may be revoked, expired or from another account; create a new key in the Liddie dashboard."
 msgstr ""
 
-#: src/I18n/Messages.php:208
+#: src/I18n/Messages.php:221
 msgid "Liddie refused the request. Give the key the payments:read and payments:create permissions and check its IP allowlist."
 msgstr ""
 
-#: src/I18n/Messages.php:209
+#: src/I18n/Messages.php:222
 msgid "The request was stopped by the network protection in front of Liddie, not by Liddie itself. Wait a few minutes and try again; if it persists, contact Liddie support with your server IP address."
 msgstr ""
 
-#: src/I18n/Messages.php:210
+#: src/I18n/Messages.php:223
 msgid "Too many requests to Liddie right now. Wait a minute and try again."
 msgstr ""
 
-#: src/I18n/Messages.php:211
+#: src/I18n/Messages.php:224
 msgid "Liddie could not be reached from this server (network, DNS, TLS or timeout). Check outbound HTTPS access."
 msgstr ""
 
-#: src/I18n/Messages.php:212
+#: src/I18n/Messages.php:225
 msgid "Liddie is temporarily unavailable. Try again in a few minutes."
 msgstr ""
 
-#: src/I18n/Messages.php:213
+#: src/I18n/Messages.php:226
 msgid "Liddie answered in an unexpected way. Try again; if it persists, contact Liddie support."
 msgstr ""
 
-#: src/I18n/Messages.php:224
+#: src/I18n/Messages.php:237
 msgid "The webhook signing secret is stored. Liddie cannot check it remotely: send a test webhook from the Liddie dashboard to confirm it."
 msgstr ""
 
-#: src/I18n/Messages.php:225
+#: src/I18n/Messages.php:238
 msgid "The webhook signing secret is malformed. Paste the 64-character hexadecimal value from the Liddie dashboard (Webhooks)."
 msgstr ""
 
-#: src/I18n/Messages.php:226
+#: src/I18n/Messages.php:239
 msgid "No webhook signing secret is stored. Without it, payments are confirmed only by the return page and the scheduled check."
 msgstr ""
 

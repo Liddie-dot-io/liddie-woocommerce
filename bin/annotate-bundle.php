@@ -20,7 +20,11 @@
 
 declare(strict_types=1);
 
-$dir = $argv[1] ?? dirname(__DIR__) . '/lib/liddie-core';
+// $_SERVER['argv'] rather than the global $argv (as the core's bin/build-bundle.php does): PHP
+// 8.6 ships register_argc_argv off, so $argv may be undefined, and the CLI SAPI fills
+// $_SERVER['argv'] anyway. Anything that is not a non-empty string falls back to the default.
+$cli_args = isset($_SERVER['argv']) && is_array($_SERVER['argv']) ? array_values($_SERVER['argv']) : [];
+$dir      = isset($cli_args[1]) && is_string($cli_args[1]) && '' !== $cli_args[1] ? $cli_args[1] : dirname(__DIR__) . '/lib/liddie-core';
 if (!is_dir($dir)) {
     fwrite(STDERR, "No bundle at $dir\n");
     exit(1);

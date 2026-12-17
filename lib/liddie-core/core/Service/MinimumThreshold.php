@@ -13,7 +13,10 @@ namespace LiddieWooCommerce\Vendor\Liddie\PluginCore\Service;
  * - $amount: the figure to show ("23.00"), null when none is known in that currency;
  * - $belowUnits: a total under it is CERTAINLY below the minimum (disable the coin);
  * - $hintUnits: a total under it shows the minimum but keeps the coin selectable
- *   (possibly below: the figure is an estimate).
+ *   (possibly below: the figure is an estimate);
+ * - $aboveUnits: a total at or above it is PROVEN to meet the minimum by what the core
+ *   knows (the exact figure, the estimate plus its margin, or the worst rate of the band).
+ *   Null when nothing proves it. A "refused without a figure" marker yields to it.
  *
  * The thresholds only drive the checkout display. Liddie's answer to the payment request
  * stays the final word: a coin that passes here can still be refused.
@@ -26,6 +29,7 @@ final class MinimumThreshold
         public readonly ?string $amount,
         public readonly ?int $belowUnits,
         public readonly ?int $hintUnits,
+        public readonly ?int $aboveUnits = null,
     ) {
     }
 
@@ -37,5 +41,11 @@ final class MinimumThreshold
     public function isKnown(): bool
     {
         return $this->belowUnits !== null || $this->hintUnits !== null;
+    }
+
+    /** Whether a total of $units minor units is proven to meet the minimum. */
+    public function provesMet(int $units): bool
+    {
+        return $this->aboveUnits !== null && $units >= $this->aboveUnits;
     }
 }
