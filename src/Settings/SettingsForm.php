@@ -42,6 +42,15 @@ final class SettingsForm {
 	private static array $invalid = array();
 
 	/**
+	 * What the merchant typed in the save refused in this request, by setting key, so the form
+	 * shows it again next to the error instead of the stored value. Never the API key or the
+	 * webhook signing secret: a secret is never written back into a page.
+	 *
+	 * @var array<string, string|list<string>>
+	 */
+	private static array $rejected_input = array();
+
+	/**
 	 * WooCommerce form fields.
 	 *
 	 * @return array<string, array<string, mixed>>
@@ -228,7 +237,17 @@ final class SettingsForm {
 		}
 
 		if ( array() !== $errors || null === $result->settings ) {
-			self::$invalid = array() === $errors ? array( 'enabled' => __( 'A setting is not valid. Check the values and save again.', 'liddie-for-woocommerce' ) ) : $errors;
+			self::$invalid        = array() === $errors ? array( 'enabled' => __( 'A setting is not valid. Check the values and save again.', 'liddie-for-woocommerce' ) ) : $errors;
+			self::$rejected_input = array(
+				'enabled'      => '' !== $value( 'enabled' ) ? 'yes' : 'no',
+				'title'        => sanitize_text_field( $value( 'title' ) ),
+				'description'  => wp_kses_post( $value( 'description' ) ),
+				'environment'  => in_array( $value( 'environment' ), array( 'sandbox', 'production' ), true ) ? $value( 'environment' ) : 'sandbox',
+				'currencies'   => $currencies,
+				'expires_in'   => sanitize_text_field( $lifetime ),
+				'order_prefix' => sanitize_text_field( $prefix ),
+				'debug'        => '' !== $value( 'debug' ) ? 'yes' : 'no',
+			);
 			\WC_Admin_Settings::add_error(
 				sprintf(
 					/* translators: %d: number of fields to correct */
@@ -369,6 +388,15 @@ final class SettingsForm {
 			unset( $errors['enabled'] );
 		}
 		return $errors;
+	}
+
+	/**
+	 * What the merchant typed in the save refused in this request (no secret), by setting key.
+	 *
+	 * @return array<string, string|list<string>>
+	 */
+	public static function rejected_input(): array {
+		return self::$rejected_input;
 	}
 
 	/**
