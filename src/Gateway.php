@@ -10,12 +10,15 @@ declare(strict_types=1);
 namespace Liddie\WooCommerce;
 
 use Liddie\WooCommerce\Admin\AdminNotices;
+use Liddie\WooCommerce\Checkout\Currencies;
 use Liddie\WooCommerce\Checkout\CurrencyPicker;
+use Liddie\WooCommerce\Checkout\Minimums;
 use Liddie\WooCommerce\I18n\Messages;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Settings\SettingsForm;
 use Liddie\WooCommerce\Webhook\WebhookController;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFailure;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFailureKind;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CheckoutUrls;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreationFailed;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreator;
@@ -33,7 +36,7 @@ final class Gateway extends \WC_Payment_Gateway {
 	 */
 	public function __construct() {
 		$this->id                 = Plugin::GATEWAY_ID;
-		$this->method_title       = __( 'Liddie crypto payments', 'liddie-for-woocommerce' );
+		$this->method_title       = __( 'Liddie Crypto Payments', 'liddie-for-woocommerce' );
 		$this->method_description = __( 'Accept Bitcoin, USDT, USDC and other cryptocurrencies. Orders are marked as paid only after Liddie confirms the payment.', 'liddie-for-woocommerce' );
 		$this->icon               = Plugin::asset_url( 'assets/images/liddie-mark.svg' );
 		$this->supports           = array( 'products' );
@@ -85,15 +88,28 @@ final class Gateway extends \WC_Payment_Gateway {
 	}
 
 	/**
-	 * Checks the payer's currency choice before the order is processed.
+	 * Checks the payer's currency choice before the order is processed. When no accepted
+	 * currency can take the total, the payer reads that reason (with the lowest minimum), not
+	 * "choose a cryptocurrency" for a list where nothing can be chosen.
 	 */
 	public function validate_fields(): bool {
-		$choice = CurrencyPicker::posted_choice();
-		if ( false === $choice ) {
-			wc_add_notice( __( 'Choose the cryptocurrency you want to pay with.', 'liddie-for-woocommerce' ), 'error' );
+		$message = self::choice_error();
+		if ( null !== $message ) {
+			wc_add_notice( $message, 'error' );
 			return false;
 		}
 		return true;
+	}
+
+	/**
+	 * Why the posted choice cannot be used, or null when it can.
+	 */
+	private static function choice_error(): ?string {
+		if ( false !== CurrencyPicker::posted_choice() ) {
+			return null;
+		}
+		$nothing_payable = CurrencyPicker::nothing_posted() ? CurrencyPicker::nothing_payable_message() : null;
+		return $nothing_payable ?? __( 'Choose the cryptocurrency you want to pay with.', 'liddie-for-woocommerce' );
 	}
 
 	/**
@@ -110,7 +126,7 @@ final class Gateway extends \WC_Payment_Gateway {
 		}
 		$choice = CurrencyPicker::posted_choice();
 		if ( false === $choice ) {
-			wc_add_notice( __( 'Choose the cryptocurrency you want to pay with.', 'liddie-for-woocommerce' ), 'error' );
+			wc_add_notice( self::choice_error() ?? __( 'Choose the cryptocurrency you want to pay with.', 'liddie-for-woocommerce' ), 'error' );
 			return array( 'result' => 'failure' );
 		}
 
@@ -118,11 +134,12 @@ final class Gateway extends \WC_Payment_Gateway {
 			$urls   = new CheckoutUrls( $this->get_return_url( $order ), $order->get_checkout_payment_url() );
 			$result = CoreFactory::core( $choice )->paymentCreator()->start( (string) $order->get_id(), $urls );
 		} catch ( PaymentCreationFailed $e ) {
+			Minimums::learn( $e, $choice );
 			$order->add_order_note( self::failure_note( $e, $choice, $order->get_currency() ) );
 			if ( self::is_display_currency_conflict( $e ) ) {
 				AdminNotices::flag_display_currency_conflict( $order->get_currency() );
 			}
-			wc_add_notice( Messages::for_creation_failure( $e ), 'error' );
+			wc_add_notice( Messages::for_creation_failure( $e, $order->get_currency() ), 'error' );
 			return array( 'result' => 'failure' );
 		} catch ( \InvalidArgumentException $e ) {
 			CoreFactory::logger()->log( 'error', 'The store return URL is not a valid absolute URL', array( 'orderId' => (string) $order->get_id() ) );
@@ -195,13 +212,14 @@ final class Gateway extends \WC_Payment_Gateway {
 	}
 
 	/**
-	 * Private order note explaining why the payment did not start.
+	 * Private order note explaining, in plain words, why the payment did not start and what
+	 * the payer was told.
 	 *
 	 * @param PaymentCreationFailed $failure The core's failure.
 	 * @param string|null           $ticker   Currency the payer picked.
 	 * @param string                $currency ISO currency of the order.
 	 */
-	private static function failure_note( PaymentCreationFailed $failure, ?string $ticker, string $currency ): string {
+	public static function failure_note( PaymentCreationFailed $failure, ?string $ticker, string $currency ): string {
 		if ( self::is_display_currency_conflict( $failure ) ) {
 			return sprintf(
 				/* translators: %s: store currency, for example USD */
@@ -209,18 +227,47 @@ final class Gateway extends \WC_Payment_Gateway {
 				$currency
 			);
 		}
+		$coin = null === $ticker ? __( 'the payment method', 'liddie-for-woocommerce' ) : Currencies::label( $ticker );
 		if ( PaymentCreationFailed::BELOW_MINIMUM === $failure->reason ) {
+			$figure = Messages::minimum_figure( $failure, $currency );
+			if ( null === $figure ) {
+				return sprintf(
+					/* translators: %s: payment currency, for example Litecoin, or "the payment method" */
+					__( 'The Liddie payment was not started: the order total is below the Liddie minimum for %s. The payer was asked to choose another payment method or add items. The order was left unpaid.', 'liddie-for-woocommerce' ),
+					$coin
+				);
+			}
 			return sprintf(
-				/* translators: 1: payment currency, for example USDT_TRC20, or "the payment method"; 2: minimum in USD or "unknown" */
-				__( 'The Liddie payment was not started: the order total is below the Liddie minimum for %1$s (minimum %2$s USD). The order was left unpaid.', 'liddie-for-woocommerce' ),
-				$ticker ?? __( 'the payment method', 'liddie-for-woocommerce' ),
-				Messages::format_usd( $failure->minimumUsd ) ?? __( 'unknown', 'liddie-for-woocommerce' )
+				/* translators: 1: payment currency, for example Litecoin, or "the payment method"; 2: minimum amount, for example 4.60; 3: its currency, for example EUR */
+				__( 'The Liddie payment was not started: the order total is below the Liddie minimum for %1$s (minimum %2$s %3$s). The payer was asked to choose another payment method or add items. The order was left unpaid.', 'liddie-for-woocommerce' ),
+				$coin,
+				$figure[0],
+				$figure[1]
 			);
 		}
+		$previous = $failure->getPrevious();
+		$kind     = $previous instanceof ApiFailure ? $previous->kind : null;
+		$cause    = match ( true ) {
+			ApiFailureKind::RateLimited === $kind => __( 'Liddie was busy (rate limit) and asked the store to slow down.', 'liddie-for-woocommerce' ),
+			ApiFailureKind::Network === $kind => __( 'Liddie could not be reached from this server (network or timeout).', 'liddie-for-woocommerce' ),
+			ApiFailureKind::ServiceUnavailable === $kind => __( 'Liddie was temporarily unavailable.', 'liddie-for-woocommerce' ),
+			ApiFailureKind::EdgeChallenge === $kind => __( 'The network protection in front of Liddie held the request back.', 'liddie-for-woocommerce' ),
+			PaymentCreationFailed::TEMPORARY === $failure->reason => __( 'Liddie did not accept the request for a temporary reason.', 'liddie-for-woocommerce' ),
+			PaymentCreationFailed::CONFIGURATION === $failure->reason, PaymentCreationFailed::NOT_CONFIGURED === $failure->reason => __( 'The Liddie connection settings were refused or are incomplete (API key, its permissions or the account settings). Check the Liddie settings and use Test connection.', 'liddie-for-woocommerce' ),
+			PaymentCreationFailed::ORDER_NOT_PAYABLE === $failure->reason, PaymentCreationFailed::ORDER_NOT_FOUND === $failure->reason => __( 'The order is no longer awaiting payment.', 'liddie-for-woocommerce' ),
+			PaymentCreationFailed::UNSUPPORTED_CURRENCY === $failure->reason => __( 'Liddie accepts orders priced in USD or EUR only.', 'liddie-for-woocommerce' ),
+			PaymentCreationFailed::INVALID_AMOUNT === $failure->reason => __( 'The order total cannot be charged (zero, negative or too many decimals).', 'liddie-for-woocommerce' ),
+			PaymentCreationFailed::ORDER_CHANGED === $failure->reason => __( 'The order changed after its payment started receiving money; it was put on hold for review.', 'liddie-for-woocommerce' ),
+			default => __( 'Liddie refused the payment request.', 'liddie-for-woocommerce' ),
+		};
+		$told = PaymentCreationFailed::TEMPORARY === $failure->reason
+			? __( 'The payer was asked to try again in a few minutes.', 'liddie-for-woocommerce' )
+			: __( 'The payer was asked to choose another payment method.', 'liddie-for-woocommerce' );
 		return sprintf(
-			/* translators: %s: a short reason code, for example temporary or configuration */
-			__( 'The Liddie payment was not started (reason: %s). Details are in WooCommerce > Status > Logs, source liddie-for-woocommerce.', 'liddie-for-woocommerce' ),
-			$failure->reason
+			/* translators: 1: cause, a full sentence; 2: what the payer was told, a full sentence */
+			__( 'The Liddie payment was not started. %1$s %2$s Details are in WooCommerce > Status > Logs, source liddie-for-woocommerce.', 'liddie-for-woocommerce' ),
+			$cause,
+			$told
 		);
 	}
 

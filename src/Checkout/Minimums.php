@@ -13,8 +13,8 @@ use Liddie\WooCommerce\CoreFactory;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use LiddieWooCommerce\Vendor\Liddie\Http\TransportException;
 use LiddieWooCommerce\Vendor\Liddie\LiddieClient;
-use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumAmountChecker;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumCheck;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreationFailed;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\Decimal;
 
 defined( 'ABSPATH' ) || exit;
@@ -25,7 +25,14 @@ defined( 'ABSPATH' ) || exit;
  * ten minutes, so a checkout render normally reads only the cache; when the cache is cold
  * the render makes that one request with a short timeout, never one per currency.
  *
- * The minimums only drive what the checkout shows ("Minimum 25.00 USD", a disabled choice);
+ * The list is published in USD. A store priced in EUR is shown the minimum in EUR, from
+ * what Liddie itself stated: a coded AMOUNT_BELOW_MINIMUM refusal carries the minimum in the
+ * order currency AND in USD (learn()). The exact figure of that currency is kept for six
+ * hours, and the EUR-per-USD rate implied by the two figures converts every other published
+ * minimum for twelve hours. Without a learned figure a EUR store shows no amount at all
+ * (never a USD figure) and disables only what the core's wide exchange-rate band proves.
+ *
+ * The minimums only drive what the checkout shows ("Minimum 4.60 EUR", a disabled choice);
  * they never decide anything about money, and a minimum that cannot be read never hides or
  * disables a choice: the payment request itself is the final word.
  */
@@ -41,6 +48,20 @@ final class Minimums {
 
 	/** Timeout of the scheduled refresh. */
 	private const REFRESH_TIMEOUT_SECONDS = 10.0;
+
+	/** How long a minimum Liddie stated in the store currency is trusted (seconds). */
+	private const STATED_TTL = 21600;
+
+	/** How long a learned exchange rate is used to convert the USD list (seconds). */
+	private const RATE_TTL = 43200;
+
+	/** Rates are kept in millionths; anything outside 0.5 to 2 store units per USD is a lie. */
+	private const RATE_SCALE = 1000000;
+	private const RATE_MIN   = 500000;
+	private const RATE_MAX   = 2000000;
+
+	/** A converted (not stated) minimum disables a choice only 2 % below it, and hints up to 2 % above it. */
+	private const ESTIMATE_MARGIN_PERCENT = 2;
 
 	/**
 	 * Minimum in USD per ticker; null when unknown.
@@ -90,42 +111,168 @@ final class Minimums {
 	}
 
 	/**
-	 * Where a total stands against a currency's minimum: MinimumCheck::BELOW (certainly
-	 * below: disable the choice), UNCERTAIN (a EUR total inside the exchange-rate band: show
-	 * the minimum, keep the choice), MET or UNKNOWN.
+	 * Remembers what a coded below-minimum refusal stated: the exact minimum of the ticker in
+	 * the order currency, and the store-currency-per-USD rate implied by its two figures. Both
+	 * figures come from the same Liddie answer, already validated by the core.
 	 *
-	 * @param string      $currency    ISO currency of the total (USD or EUR).
-	 * @param string      $total       Plain decimal total.
-	 * @param string|null $minimum_usd Minimum in USD, or null when unknown.
+	 * @param PaymentCreationFailed $failure The core's failure.
+	 * @param string|null           $ticker  The ticker the payment was requested in, when known.
 	 */
-	public static function status( string $currency, string $total, ?string $minimum_usd ): string {
-		if ( null === $minimum_usd || ! Decimal::isPlainDecimal( $total ) || ! Decimal::isPlainDecimal( $minimum_usd ) ) {
+	public static function learn( PaymentCreationFailed $failure, ?string $ticker ): void {
+		if ( PaymentCreationFailed::BELOW_MINIMUM !== $failure->reason || null === $failure->minimumAmount || null === $failure->minimumCurrency ) {
+			return;
+		}
+		$currency = strtoupper( $failure->minimumCurrency );
+		$cents    = self::to_cents( $failure->minimumAmount, true );
+		if ( null === $cents || $cents < 1 || 1 !== preg_match( '/^[A-Z]{3}$/D', $currency ) ) {
+			return;
+		}
+		if ( null !== $ticker && Currencies::is_ticker( $ticker ) ) {
+			set_transient( self::stated_key( $ticker, $currency ), (string) $cents, self::STATED_TTL );
+		}
+		$usd_cents = null === $failure->minimumUsd ? null : self::to_cents( $failure->minimumUsd, true );
+		if ( 'USD' === $currency || null === $usd_cents || $usd_cents < 1 ) {
+			return;
+		}
+		$rate = intdiv( $cents * self::RATE_SCALE, $usd_cents );
+		if ( $rate >= self::RATE_MIN && $rate <= self::RATE_MAX ) {
+			set_transient( self::rate_key( $currency ), (string) $rate, self::RATE_TTL );
+		}
+	}
+
+	/**
+	 * Forgets every learned figure of this store and environment (uninstall, tests).
+	 */
+	public static function forget_learned(): void {
+		foreach ( array( 'USD', 'EUR' ) as $currency ) {
+			delete_transient( self::rate_key( $currency ) );
+			foreach ( Currencies::tickers() as $ticker ) {
+				delete_transient( self::stated_key( $ticker, $currency ) );
+			}
+		}
+	}
+
+	/**
+	 * The minimum of one choice in the store currency, as thresholds in cents that the classic
+	 * picker and the blocks script compare the total with (the script does no other arithmetic):
+	 *
+	 * - amount: the figure to show (two decimals), null when none is known in that currency;
+	 * - belowCents: a total under it is certainly below the minimum (the choice is disabled);
+	 * - hintCents: a total under it shows the minimum (possibly below, still selectable).
+	 *
+	 * @param string      $currency    ISO currency of the store.
+	 * @param string|null $minimum_usd Published minimum in USD.
+	 * @param string|null $ticker      Ticker of the choice (null: the payer picks on Liddie).
+	 * @return array{amount: string|null, currency: string, belowCents: int|null, hintCents: int|null}
+	 */
+	public static function threshold( string $currency, ?string $minimum_usd, ?string $ticker ): array {
+		$currency = strtoupper( $currency );
+		$none     = array(
+			'amount'     => null,
+			'currency'   => $currency,
+			'belowCents' => null,
+			'hintCents'  => null,
+		);
+		$usd      = null === $minimum_usd ? null : self::to_cents( $minimum_usd, true );
+		if ( 'USD' === $currency ) {
+			return null === $usd ? $none : self::exact( $usd, $currency );
+		}
+		if ( 1 !== preg_match( '/^[A-Z]{3}$/D', $currency ) ) {
+			return $none;
+		}
+		$stated = null === $ticker ? false : get_transient( self::stated_key( $ticker, $currency ) );
+		if ( is_numeric( $stated ) && (int) $stated > 0 ) {
+			return self::exact( (int) $stated, $currency );
+		}
+		if ( null === $usd ) {
+			return $none;
+		}
+		$rate = get_transient( self::rate_key( $currency ) );
+		if ( is_numeric( $rate ) && (int) $rate >= self::RATE_MIN && (int) $rate <= self::RATE_MAX ) {
+			$estimate = intdiv( $usd * (int) $rate + self::RATE_SCALE - 1, self::RATE_SCALE );
+			return array(
+				'amount'     => self::cents_text( $estimate ),
+				'currency'   => $currency,
+				'belowCents' => intdiv( $estimate * ( 100 - self::ESTIMATE_MARGIN_PERCENT ), 100 ),
+				'hintCents'  => intdiv( $estimate * ( 100 + self::ESTIMATE_MARGIN_PERCENT ) + 99, 100 ),
+			);
+		}
+		if ( 'EUR' !== $currency ) {
+			return $none;
+		}
+		// No figure in EUR yet: disable only what the core's wide band proves (1 EUR >= 0.8 USD
+		// at worst means a total under minimum / 1.6 is certainly below), and show no amount.
+		return array(
+			'amount'     => null,
+			'currency'   => $currency,
+			'belowCents' => intdiv( $usd * 10 + 15, 16 ),
+			'hintCents'  => null,
+		);
+	}
+
+	/**
+	 * Where a total stands against a threshold: MinimumCheck::BELOW (disable the choice),
+	 * UNCERTAIN (show the minimum, keep the choice), MET or UNKNOWN.
+	 *
+	 * @param array{amount: string|null, currency: string, belowCents: int|null, hintCents: int|null} $threshold From threshold().
+	 * @param string                                                                                  $total     Plain decimal total.
+	 * @param string                                                                                  $currency  ISO currency of the total.
+	 */
+	public static function status( array $threshold, string $total, string $currency ): string {
+		$cents = self::to_cents( $total, false );
+		if ( null === $cents || strtoupper( $currency ) !== $threshold['currency'] ) {
 			return MinimumCheck::UNKNOWN;
 		}
-		return MinimumAmountChecker::compare( strtoupper( $currency ), $total, $minimum_usd );
+		if ( null !== $threshold['belowCents'] && $cents < $threshold['belowCents'] ) {
+			return MinimumCheck::BELOW;
+		}
+		if ( null !== $threshold['hintCents'] && $cents < $threshold['hintCents'] ) {
+			return MinimumCheck::UNCERTAIN;
+		}
+		return null === $threshold['belowCents'] && null === $threshold['hintCents'] ? MinimumCheck::UNKNOWN : MinimumCheck::MET;
 	}
 
 	/**
-	 * Whether a total is certainly below a known minimum (USD exactly, EUR through the core's
-	 * deliberately wide exchange-rate band).
+	 * Thresholds of a minimum known exactly in the store currency.
 	 *
-	 * @param string      $currency    ISO currency of the total.
-	 * @param string      $total       Plain decimal total.
-	 * @param string|null $minimum_usd Minimum in USD, or null when unknown.
+	 * @param int    $cents    Minimum in cents.
+	 * @param string $currency ISO currency.
+	 * @return array{amount: string, currency: string, belowCents: int, hintCents: int}
 	 */
-	public static function is_below( string $currency, string $total, ?string $minimum_usd ): bool {
-		return MinimumCheck::BELOW === self::status( $currency, $total, $minimum_usd );
+	private static function exact( int $cents, string $currency ): array {
+		return array(
+			'amount'     => self::cents_text( $cents ),
+			'currency'   => $currency,
+			'belowCents' => $cents,
+			'hintCents'  => $cents,
+		);
 	}
 
 	/**
-	 * Whether the minimum should be shown next to the choice (below or possibly below).
+	 * A plain decimal to whole cents (rounded up for a minimum, down for a total), or null.
 	 *
-	 * @param string      $currency    ISO currency of the total.
-	 * @param string      $total       Plain decimal total.
-	 * @param string|null $minimum_usd Minimum in USD, or null when unknown.
+	 * @param string $value Plain decimal.
+	 * @param bool   $up    Round a fraction of a cent up.
 	 */
-	public static function shows_minimum( string $currency, string $total, ?string $minimum_usd ): bool {
-		return in_array( self::status( $currency, $total, $minimum_usd ), array( MinimumCheck::BELOW, MinimumCheck::UNCERTAIN ), true );
+	public static function to_cents( string $value, bool $up ): ?int {
+		if ( 1 !== preg_match( '/^(\d{1,9})(?:\.(\d{1,8}))?$/D', $value, $parts ) ) {
+			return null;
+		}
+		$fraction = $parts[2] ?? '';
+		$cents    = (int) $parts[1] * 100 + (int) substr( str_pad( $fraction, 2, '0' ), 0, 2 );
+		if ( $up && '' !== trim( substr( $fraction, 2 ), '0' ) ) {
+			++$cents;
+		}
+		return $cents;
+	}
+
+	/**
+	 * Cents as "4.60".
+	 *
+	 * @param int $cents Cents.
+	 */
+	public static function cents_text( int $cents ): string {
+		return intdiv( $cents, 100 ) . '.' . str_pad( (string) ( $cents % 100 ), 2, '0', STR_PAD_LEFT );
 	}
 
 	/**
@@ -190,5 +337,24 @@ final class Minimums {
 	 */
 	private static function cache_key( string $ticker ): string {
 		return 'liddie_wc_min_' . md5( GatewayOptions::get( 'environment', 'sandbox' ) . '|' . GatewayOptions::store_id() . '|' . $ticker );
+	}
+
+	/**
+	 * Transient name of a minimum Liddie stated for a ticker in a fiat currency.
+	 *
+	 * @param string $ticker   Ticker.
+	 * @param string $currency ISO currency.
+	 */
+	private static function stated_key( string $ticker, string $currency ): string {
+		return 'liddie_wc_min_' . md5( GatewayOptions::get( 'environment', 'sandbox' ) . '|' . GatewayOptions::store_id() . '|' . $ticker . '|' . $currency );
+	}
+
+	/**
+	 * Transient name of the learned rate of a fiat currency per USD.
+	 *
+	 * @param string $currency ISO currency.
+	 */
+	private static function rate_key( string $currency ): string {
+		return 'liddie_wc_rate_' . md5( GatewayOptions::get( 'environment', 'sandbox' ) . '|' . GatewayOptions::store_id() . '|' . $currency );
 	}
 }

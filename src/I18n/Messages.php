@@ -27,9 +27,11 @@ final class Messages {
 	/**
 	 * What the payer sees when the payment could not be started.
 	 *
-	 * @param PaymentCreationFailed $failure The core's failure.
+	 * @param PaymentCreationFailed $failure        The core's failure.
+	 * @param string|null           $order_currency ISO currency of the order; a minimum stated in
+	 *                                              another currency is not shown (never a USD figure in a EUR store).
 	 */
-	public static function for_creation_failure( PaymentCreationFailed $failure ): string {
+	public static function for_creation_failure( PaymentCreationFailed $failure, ?string $order_currency = null ): string {
 		switch ( $failure->reason ) {
 			case PaymentCreationFailed::NOT_CONFIGURED:
 			case PaymentCreationFailed::CONFIGURATION:
@@ -42,24 +44,25 @@ final class Messages {
 			case PaymentCreationFailed::INVALID_AMOUNT:
 				return __( 'This order total cannot be paid with this payment method.', 'liddie-for-woocommerce' );
 			case PaymentCreationFailed::BELOW_MINIMUM:
-				// Liddie publishes minimums in USD; the figure is named in USD whatever the store
-				// currency. A code-less refusal of a total that is only possibly below (a EUR total
-				// inside the exchange-rate band) says "may be below".
-				$minimum = self::format_usd( $failure->minimumUsd );
+				// The minimum Liddie stated in the order currency (coded refusal), else the USD
+				// list figure for a USD order; a code-less refusal of a total that is only possibly
+				// below (a EUR total inside the exchange-rate band) says "may be below".
+				$figure = self::minimum_figure( $failure, $order_currency );
 				if ( ! $failure->minimumCertain ) {
-					return null !== $minimum
+					return null !== $figure && 'USD' === $figure[1]
 						? sprintf(
 							/* translators: %s: the minimum amount in US dollars, for example 25.00 */
 							__( 'This amount may be below the minimum for the selected payment method (%s USD). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
-							$minimum
+							$figure[0]
 						)
 						: __( 'This amount may be below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
 				}
-				if ( null !== $minimum ) {
+				if ( null !== $figure ) {
 					return sprintf(
-						/* translators: %s: the minimum amount in US dollars, for example 25.00 */
-						__( 'This amount is below the minimum for the selected payment method (%s USD). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
-						$minimum
+						/* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
+						__( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
+						$figure[0],
+						$figure[1]
 					);
 				}
 				return __( 'This amount is below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
@@ -130,15 +133,35 @@ final class Messages {
 	}
 
 	/**
-	 * A USD minimum with two decimals, or null when unusable.
+	 * The minimum of a below-minimum refusal to name, formatted, with its currency: only when
+	 * it is in the order currency (or the order currency is not known). Null otherwise.
 	 *
-	 * @param string|null $minimum_usd Plain decimal string.
+	 * @param PaymentCreationFailed $failure        The core's failure.
+	 * @param string|null           $order_currency ISO currency of the order.
+	 * @return array{0: string, 1: string}|null
 	 */
-	public static function format_usd( ?string $minimum_usd ): ?string {
-		if ( null === $minimum_usd || 1 !== preg_match( '/^\d{1,9}(\.\d{1,8})?$/D', $minimum_usd ) ) {
+	public static function minimum_figure( PaymentCreationFailed $failure, ?string $order_currency ): ?array {
+		$figure = $failure->minimumFigure();
+		if ( null === $figure || 1 !== preg_match( '/^[A-Z]{3}$/D', $figure[1] ) ) {
 			return null;
 		}
-		$parts    = explode( '.', $minimum_usd, 2 );
+		if ( null !== $order_currency && strtoupper( $order_currency ) !== $figure[1] ) {
+			return null;
+		}
+		$amount = self::format_minimum( $figure[0] );
+		return null === $amount ? null : array( $amount, $figure[1] );
+	}
+
+	/**
+	 * A minimum with two decimals, never rounded down, or null when unusable.
+	 *
+	 * @param string|null $minimum Plain decimal string.
+	 */
+	public static function format_minimum( ?string $minimum ): ?string {
+		if ( null === $minimum || 1 !== preg_match( '/^\d{1,9}(\.\d{1,8})?$/D', $minimum ) ) {
+			return null;
+		}
+		$parts    = explode( '.', $minimum, 2 );
 		$fraction = substr( str_pad( $parts[1] ?? '', 2, '0' ), 0, 2 );
 		$rest     = substr( $parts[1] ?? '', 2 );
 		if ( '' !== $rest && '' !== trim( $rest, '0' ) ) {

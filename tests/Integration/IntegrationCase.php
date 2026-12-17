@@ -78,6 +78,7 @@ abstract class IntegrationCase extends TestCase {
 		);
 		$this->api     = new RoutedTransport();
 		$api           = $this->api;
+		\Liddie\WooCommerce\Checkout\Minimums::forget_learned();
 		$orders        = &$this->orders;
 		CoreFactory::use_test_doubles(
 			static fn (): RoutedTransport => $api,
@@ -89,6 +90,7 @@ abstract class IntegrationCase extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		\Liddie\WooCommerce\Checkout\Minimums::forget_learned();
 		CoreFactory::use_test_doubles( null );
 		foreach ( $this->orders as $id ) {
 			$order = wc_get_order( $id );

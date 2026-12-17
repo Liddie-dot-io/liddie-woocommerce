@@ -16,6 +16,9 @@ use Liddie\WooCommerce\Checkout\ReturnPage;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Store\OrderRepository;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\OrderState;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumCheck;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreationFailed;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class CheckoutTest extends TestCase {
@@ -65,29 +68,82 @@ final class CheckoutTest extends TestCase {
 		self::assertSame( 'woo-', GatewayOptions::order_prefix() );
 	}
 
-	public function test_is_below_decides_on_a_known_minimum_only(): void {
-		self::assertTrue( Minimums::is_below( 'USD', '3.00', '25' ) );
-		self::assertTrue( Minimums::is_below( 'usd', '24.99', '25' ) );
-		self::assertFalse( Minimums::is_below( 'USD', '25.00', '25' ) );
-		self::assertFalse( Minimums::is_below( 'USD', '30', '25' ) );
-		self::assertFalse( Minimums::is_below( 'USD', '1.00', null ), 'an unknown minimum never hides a currency' );
-		self::assertFalse( Minimums::is_below( 'USD', '-1', '25' ) );
-		self::assertFalse( Minimums::is_below( 'GBP', '1.00', '25' ), 'a currency without a band is never compared' );
+	/**
+	 * Status of a total against the threshold of a published USD minimum.
+	 */
+	private static function status_of( string $currency, string $total, ?string $minimum_usd, ?string $ticker = 'BTC' ): string {
+		return Minimums::status( Minimums::threshold( $currency, $minimum_usd, $ticker ), $total, $currency );
 	}
 
-	public function test_a_eur_total_certainly_below_the_usd_minimum_is_disabled(): void {
-		// The reported case: USDT (TRON), minimum 25 USD, a 1 or 3 EUR cart. Even at 1.6 USD per EUR it is below.
-		self::assertTrue( Minimums::is_below( 'EUR', '1.00', '25' ) );
-		self::assertTrue( Minimums::is_below( 'EUR', '3.00', '25' ) );
-		self::assertTrue( Minimums::is_below( 'EUR', '15.00', '25' ) );
-		self::assertTrue( Minimums::shows_minimum( 'EUR', '3.00', '25' ) );
+	/**
+	 * The coded refusal the sandbox answered for 22.00 EUR in Bitcoin (recorded 2026-12-17).
+	 */
+	private static function btc_refusal( string $amount = '23', string $currency = 'EUR', ?string $usd = '25' ): PaymentCreationFailed {
+		return new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, $usd, true, $amount, $currency );
 	}
 
-	public function test_a_eur_total_inside_the_rate_band_shows_the_minimum_without_disabling(): void {
-		self::assertFalse( Minimums::is_below( 'EUR', '20.00', '25' ) );
-		self::assertTrue( Minimums::shows_minimum( 'EUR', '20.00', '25' ) );
-		self::assertFalse( Minimums::shows_minimum( 'EUR', '35.00', '25' ), 'certainly met: no hint' );
-		self::assertFalse( Minimums::shows_minimum( 'EUR', '3.00', null ) );
+	public function test_a_usd_store_compares_the_usd_minimum_exactly(): void {
+		self::assertSame( MinimumCheck::BELOW, self::status_of( 'USD', '3.00', '25' ) );
+		self::assertSame( MinimumCheck::BELOW, self::status_of( 'USD', '24.99', '25' ) );
+		self::assertSame( MinimumCheck::MET, self::status_of( 'USD', '25.00', '25' ) );
+		self::assertSame( MinimumCheck::UNKNOWN, self::status_of( 'USD', '1.00', null ), 'an unknown minimum never hides a currency' );
+		self::assertSame( MinimumCheck::UNKNOWN, self::status_of( 'USD', '-1', '25' ) );
+		self::assertSame( MinimumCheck::UNKNOWN, self::status_of( 'GBP', '1.00', '25' ), 'a currency without a figure is never compared' );
+		self::assertSame( '25.00', Minimums::threshold( 'USD', '25', 'BTC' )['amount'] );
+	}
+
+	public function test_a_eur_store_never_shows_a_usd_figure(): void {
+		// Nothing learned yet: no amount at all, and only the certain band disables.
+		$threshold = Minimums::threshold( 'EUR', '25', 'BTC' );
+		self::assertNull( $threshold['amount'] );
+		self::assertSame( MinimumCheck::BELOW, Minimums::status( $threshold, '3.00', 'EUR' ) );
+		self::assertSame( MinimumCheck::MET, Minimums::status( $threshold, '22.00', 'EUR' ), 'inside the band: selectable, nothing claimed' );
+		self::assertSame( 'Below the minimum', CurrencyPicker::hint_text( $threshold, MinimumCheck::BELOW ) );
+		self::assertNull( CurrencyPicker::hint_text( $threshold, MinimumCheck::MET ) );
+	}
+
+	public function test_a_minimum_liddie_stated_in_eur_is_shown_and_disables_exactly(): void {
+		Minimums::learn( self::btc_refusal(), 'BTC' );
+
+		$threshold = Minimums::threshold( 'EUR', '25', 'BTC' );
+		self::assertSame( '23.00', $threshold['amount'] );
+		self::assertSame( MinimumCheck::BELOW, Minimums::status( $threshold, '22.00', 'EUR' ), 'the reported 22 EUR cart is disabled for Bitcoin' );
+		self::assertSame( MinimumCheck::BELOW, Minimums::status( $threshold, '22.99', 'EUR' ) );
+		self::assertSame( MinimumCheck::MET, Minimums::status( $threshold, '23.00', 'EUR' ), 'the boundary is inclusive, like the API' );
+		self::assertSame( 'Minimum 23.00 EUR', CurrencyPicker::hint_text( $threshold, MinimumCheck::BELOW ) );
+	}
+
+	public function test_the_rate_learned_from_one_refusal_converts_the_other_minimums(): void {
+		// LTC refused at 4.50 EUR: 4.60 EUR = 5 USD, so 0.92 EUR per USD.
+		Minimums::learn( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '5', true, '4.6', 'EUR' ), 'LTC' );
+
+		$usdt = Minimums::threshold( 'EUR', '25', 'USDT_TRC20' );
+		self::assertSame( '23.00', $usdt['amount'] );
+		self::assertSame( MinimumCheck::BELOW, Minimums::status( $usdt, '22.00', 'EUR' ) );
+		self::assertSame( MinimumCheck::UNCERTAIN, Minimums::status( $usdt, '22.80', 'EUR' ), 'a converted figure keeps a margin: hint, not disabled' );
+		self::assertSame( MinimumCheck::MET, Minimums::status( $usdt, '30.00', 'EUR' ) );
+		self::assertSame( '9.20', Minimums::threshold( 'EUR', '10', 'ETH' )['amount'] );
+		self::assertSame( '4.60', Minimums::threshold( 'EUR', '5', 'LTC' )['amount'] );
+	}
+
+	/** @return iterable<string, array{PaymentCreationFailed}> */
+	public static function unusable_refusals(): iterable {
+		yield 'no figure' => array( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '25' ) );
+		yield 'another reason' => array( new PaymentCreationFailed( PaymentCreationFailed::TEMPORARY, 'x', null, '25', true, '23', 'EUR' ) );
+		yield 'absurd rate' => array( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '1', true, '23', 'EUR' ) );
+		yield 'malformed amount' => array( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '25', true, '2e1', 'EUR' ) );
+	}
+
+	#[DataProvider( 'unusable_refusals' )]
+	public function test_a_refusal_without_usable_figures_teaches_no_rate( PaymentCreationFailed $failure ): void {
+		Minimums::learn( $failure, null );
+		self::assertNull( Minimums::threshold( 'EUR', '10', 'ETH' )['amount'] );
+	}
+
+	public function test_a_stated_minimum_is_kept_per_ticker_and_currency(): void {
+		Minimums::learn( self::btc_refusal(), 'BTC' );
+		self::assertNull( Minimums::threshold( 'USD', null, 'BTC' )['amount'], 'a EUR figure is never used for a USD store' );
+		self::assertSame( '23.00', Minimums::threshold( 'EUR', null, 'BTC' )['amount'] );
 	}
 
 	public function test_the_minimum_list_parser_drops_lying_rows(): void {

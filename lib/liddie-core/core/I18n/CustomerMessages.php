@@ -26,7 +26,12 @@ final class CustomerMessages
     public const UNSUPPORTED_CURRENCY = 'This payment method does not support the currency of this order.';
     public const INVALID_AMOUNT = 'This order total cannot be paid with this payment method.';
     public const BELOW_MINIMUM = 'This amount is below the minimum for the selected payment method. Choose another payment method or add items to your order.';
-    /** %s is the minimum in USD, formatted by the adapter. */
+    /**
+     * %1$s is the minimum with two decimals, %2$s its ISO currency (the order currency when
+     * Liddie stated it, see PaymentCreationFailed::minimumFigure()). Preferred over the USD-only text.
+     */
+    public const BELOW_MINIMUM_WITH_FIGURE = 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order.';
+    /** %s is the minimum in USD, formatted by the adapter. Kept for adapters not yet on BELOW_MINIMUM_WITH_FIGURE. */
     public const BELOW_MINIMUM_WITH_AMOUNT = 'This amount is below the minimum for the selected payment method (%s USD). Choose another payment method or add items to your order.';
     /** A code-less refusal that only probably means the minimum (EUR total inside the rate band). */
     public const POSSIBLY_BELOW_MINIMUM = 'This amount may be below the minimum for the selected payment method. Choose another payment method or add items to your order.';

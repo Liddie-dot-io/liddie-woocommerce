@@ -28,11 +28,38 @@ final class RoutedTransport implements Transport {
 	/** @var array<string, \Closure(string, ?string): (array{0: int, 1: string})> Overrides by "METHOD /path". */
 	public array $overrides = array();
 
-	/** @var array<string, string> Minimum order in USD per ticker. */
+	/** @var array<string, string> Minimum order in USD per ticker (the sandbox list, read 2026-12-17). */
 	public array $minimums = array(
 		'LTC'        => '5',
-		'USDT_TRC20' => '10',
+		'USDT_TRC20' => '25',
 	);
+
+	/**
+	 * The coded refusal the sandbox answers below the minimum (recorded 2026-12-17 for
+	 * 22.00 EUR in Bitcoin; the figures are those of USDT (TRON), which has the same minimum).
+	 *
+	 * @param array<string, mixed> $override Fields to replace, to model a lying answer.
+	 * @return array{0: int, 1: string}
+	 */
+	public static function below_minimum( array $override = array() ): array {
+		return self::json(
+			400,
+			array(
+				'ok'    => false,
+				'error' => array_merge(
+					array(
+						'code'            => 'AMOUNT_BELOW_MINIMUM',
+						'message'         => 'Minimum amount for USDT (TRC-20) is 23.00 EUR',
+						'currency'        => 'USDT_TRC20',
+						'minimumAmount'   => 23,
+						'minimumCurrency' => 'EUR',
+						'minimumUsd'      => 25,
+					),
+					$override
+				),
+			)
+		);
+	}
 
 	public function send( string $method, string $url, #[\SensitiveParameter] array $headers, ?string $body, float $timeout_seconds ): array {
 		$path             = (string) parse_url( $url, PHP_URL_PATH );

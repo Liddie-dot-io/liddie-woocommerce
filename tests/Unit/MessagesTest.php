@@ -36,18 +36,28 @@ final class MessagesTest extends TestCase {
 
 	public function test_below_minimum_names_the_minimum_for_a_usd_order(): void {
 		$failure = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '24.5' );
-		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_AMOUNT, '24.50' ), Messages::for_creation_failure( $failure ) );
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '24.50', 'USD' ), Messages::for_creation_failure( $failure, 'USD' ) );
 	}
 
-	public function test_below_minimum_names_the_usd_minimum_on_a_eur_order_too(): void {
+	public function test_below_minimum_names_the_eur_minimum_liddie_stated(): void {
+		// The sandbox answer for 4.50 EUR in Litecoin: minimumAmount 4.6 EUR, minimumUsd 5.
+		$failure = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '5', true, '4.6', 'EUR' );
+		$text    = Messages::for_creation_failure( $failure, 'EUR' );
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '4.60', 'EUR' ), $text );
+		self::assertStringContainsString( '(minimum 4.60 EUR)', $text );
+		self::assertStringNotContainsString( 'USD', $text );
+	}
+
+	public function test_below_minimum_never_names_a_usd_figure_on_a_eur_order(): void {
 		$failure = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '25' );
-		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_AMOUNT, '25.00' ), Messages::for_creation_failure( $failure ) );
+		self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $failure, 'EUR' ) );
 	}
 
 	public function test_a_possibly_below_minimum_refusal_says_may_be(): void {
 		$with    = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '25', false );
 		$without = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, false );
-		self::assertSame( sprintf( CustomerMessages::POSSIBLY_BELOW_MINIMUM_WITH_AMOUNT, '25.00' ), Messages::for_creation_failure( $with ) );
+		self::assertSame( sprintf( CustomerMessages::POSSIBLY_BELOW_MINIMUM_WITH_AMOUNT, '25.00' ), Messages::for_creation_failure( $with, 'USD' ) );
+		self::assertSame( CustomerMessages::POSSIBLY_BELOW_MINIMUM, Messages::for_creation_failure( $with, 'EUR' ) );
 		self::assertSame( CustomerMessages::POSSIBLY_BELOW_MINIMUM, Messages::for_creation_failure( $without ) );
 	}
 
@@ -55,7 +65,11 @@ final class MessagesTest extends TestCase {
 		foreach ( array( '<script>', '1e9', '-5', '25,00', '', '12345678901' ) as $lie ) {
 			$failure = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, $lie );
 			self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $failure ), $lie );
+			$stated = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, true, $lie, 'EUR' );
+			self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $stated, 'EUR' ), $lie );
 		}
+		$odd_currency = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, true, '4.6', '<b>' );
+		self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $odd_currency ) );
 	}
 
 	public function test_customer_messages_never_leak_the_exception_message(): void {
@@ -93,7 +107,7 @@ final class MessagesTest extends TestCase {
 	}
 
 	#[DataProvider( 'minimums' )]
-	public function test_format_usd( ?string $input, ?string $expected ): void {
-		self::assertSame( $expected, Messages::format_usd( $input ) );
+	public function test_format_minimum( ?string $input, ?string $expected ): void {
+		self::assertSame( $expected, Messages::format_minimum( $input ) );
 	}
 }
