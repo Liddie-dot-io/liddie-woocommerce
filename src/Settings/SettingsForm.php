@@ -18,6 +18,7 @@ use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFailure;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Environment;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ConnectionTester;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ReturnUrlPolicy;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Settings\PaymentLifetime;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Settings\SecretMask;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Settings\SettingsValidator;
 
@@ -31,8 +32,6 @@ defined( 'ABSPATH' ) || exit;
  */
 final class SettingsForm {
 
-	/** Largest payment lifetime the merchant can set, in minutes (Liddie allows 48 hours). */
-	private const MAX_LIFETIME_MINUTES = 2880;
 
 	/**
 	 * Errors of the save refused in this request, by form field (rendered inline).
@@ -134,8 +133,8 @@ final class SettingsForm {
 				'description'       => __( 'How long the payer has to send the payment, from 1 to 2880 minutes. Leave empty for the Liddie default.', 'liddie-for-woocommerce' ),
 				'desc_tip'          => true,
 				'custom_attributes' => array(
-					'min'  => '1',
-					'max'  => (string) self::MAX_LIFETIME_MINUTES,
+					'min'  => (string) PaymentLifetime::MIN_MINUTES,
+					'max'  => (string) PaymentLifetime::MAX_MINUTES,
 					'step' => '1',
 				),
 			),
@@ -193,14 +192,12 @@ final class SettingsForm {
 		// Errors by form field, shown inline under each field; one summary notice on top.
 		$errors = array();
 
+		// Typed in whole minutes, stored and sent in seconds (core Settings\PaymentLifetime).
 		$lifetime = trim( $value( 'expires_in' ) );
-		$expires  = '';
-		if ( '' !== $lifetime ) {
-			if ( 1 !== preg_match( '/^\d{1,4}$/D', $lifetime ) || (int) $lifetime < 1 || (int) $lifetime > self::MAX_LIFETIME_MINUTES ) {
-				$errors['expires_in'] = __( 'The payment lifetime must be between 1 and 2880 minutes, or empty for the Liddie default.', 'liddie-for-woocommerce' );
-			} else {
-				$expires = (string) ( (int) $lifetime * 60 );
-			}
+		$expires  = PaymentLifetime::formToSeconds( $lifetime );
+		if ( null === $expires ) {
+			$errors['expires_in'] = __( 'The payment lifetime must be between 1 and 2880 minutes, or empty for the Liddie default.', 'liddie-for-woocommerce' );
+			$expires              = '';
 		}
 
 		$raw_currencies = $post[ $field_key( 'currencies' ) ] ?? array();
@@ -394,6 +391,22 @@ final class SettingsForm {
 	 */
 	public static function rejected_input(): array {
 		return self::$rejected_input;
+	}
+
+	/**
+	 * The stored lifetime (seconds) as the whole minutes the form shows; '' for the Liddie
+	 * default or a value that is not a whole number of seconds. A value saved in seconds by an
+	 * earlier version shows as the nearest whole minute, which is also what is sent
+	 * (OptionSettingsStore reads it through PaymentLifetime::normalizeSeconds()).
+	 *
+	 * @param mixed $stored Stored option value.
+	 */
+	public static function lifetime_minutes( $stored ): string {
+		if ( ! is_string( $stored ) || 1 !== preg_match( '/^\d{1,9}$/D', $stored ) ) {
+			return '';
+		}
+		$minutes = PaymentLifetime::toMinutes( (int) $stored );
+		return null === $minutes ? '' : (string) $minutes;
 	}
 
 	/**

@@ -63,6 +63,22 @@ final class SettingsTest extends TestCase {
 		self::assertSame( self::KEY, $settings->apiKey() );
 	}
 
+	public function test_the_stored_seconds_lifetime_shows_as_minutes_in_the_form(): void {
+		// The form is labelled in minutes: it showed the stored 3600 (seconds) as 3600 minutes,
+		// and the next save refused it as over 2880.
+		self::assertSame( '60', SettingsForm::lifetime_minutes( '3600' ) );
+		self::assertSame( '2', SettingsForm::lifetime_minutes( '90' ), 'a legacy seconds value shows as the nearest minute' );
+		self::assertSame( '2880', SettingsForm::lifetime_minutes( '172800' ) );
+		foreach ( array( '', '0', '-60', '1e3', ' 60', "60\n", array( '60' ), null, 60 ) as $lying ) {
+			self::assertSame( '', SettingsForm::lifetime_minutes( $lying ), (string) json_encode( $lying ) );
+		}
+	}
+
+	public function test_a_legacy_seconds_lifetime_is_sent_as_the_minutes_the_form_shows(): void {
+		self::configure( array( 'expires_in' => '90' ) );
+		self::assertSame( 120, ( new OptionSettingsStore() )->load()?->expiresInSeconds );
+	}
+
 	public function test_several_currencies_leave_the_choice_to_the_payer(): void {
 		self::configure( array( 'currencies' => array( 'BTC', 'LTC' ) ) );
 		self::assertNull( ( new OptionSettingsStore() )->load()?->payCurrency );

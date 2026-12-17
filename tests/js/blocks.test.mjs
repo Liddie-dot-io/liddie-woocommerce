@@ -256,15 +256,15 @@ test( 'assessed: a malformed or contradictory assessment is ignored', () => {
 
 test( 'nothing payable: several coins say "to pay with crypto", one coin says "the selected payment method"', () => {
 	const several = render( { currencies: [ coin( 'LTC', 'LTC (Litecoin)', '4.60' ), coin( 'BTC', 'BTC (Bitcoin)', '23.00' ) ] }, 300 );
-	assert.ok( several.includes( 'This amount is below the minimum to pay with crypto (minimum 4.60\u00A0EUR). Choose another payment method or add items to your order.' ), several.join( ' | ' ) );
+	assert.ok( several.includes( 'This amount is below the minimum to pay with crypto (minimum 4.60\u00A0EUR). Please choose another payment method or add items to your order.' ), several.join( ' | ' ) );
 
 	const one = render( { currencies: [ coin( 'BTC', 'BTC (Bitcoin)', '23.00' ) ] }, 300 );
-	assert.ok( one.includes( 'This amount is below the minimum for the selected payment method (minimum 23.00\u00A0EUR). Choose another payment method or add items to your order.' ), one.join( ' | ' ) );
+	assert.ok( one.includes( 'This amount is below the minimum for the selected payment method (minimum 23.00\u00A0EUR). Please choose another payment method or add items to your order.' ), one.join( ' | ' ) );
 
 	const refused = custom( 'BTC', { amount: null, belowUnits: null, hintUnits: null } );
 	refused.assessed = { totalUnits: 2200, status: 'below', disabled: true, amount: null };
 	const unknown = render( { currencies: [ refused, { ...refused, ticker: 'LTC', label: 'LTC' } ] }, 2200 );
-	assert.ok( unknown.includes( 'This amount is below the minimum to pay with crypto. Choose another payment method or add items to your order.' ), unknown.join( ' | ' ) );
+	assert.ok( unknown.includes( 'This amount is below the minimum to pay with crypto. Please choose another payment method or add items to your order.' ), unknown.join( ' | ' ) );
 } );
 
 test( 'the test-mode notice shows only while the sandbox is active', () => {
@@ -275,4 +275,7 @@ test( 'the test-mode notice shows only while the sandbox is active', () => {
 	assert.ok( ! render( settings, 5000 ).includes( 'Test mode: no real money is moved.' ) );
 	const notice = find( tree( { ...settings, testMode: true }, 5000 ), 'p' ).find( ( p ) => p.props.className === 'liddie-checkout__test-mode' );
 	assert.ok( notice, 'styled as the small test-mode notice' );
+	const texts = render( { ...settings, testMode: true }, 5000 );
+	assert.ok( texts.indexOf( 'Test mode: no real money is moved.' ) < texts.indexOf( 'Choose a coin' ), 'above the coins: ' + texts.join( ' | ' ) );
+	assert.ok( texts.indexOf( 'Choose a coin' ) >= 0 );
 } );

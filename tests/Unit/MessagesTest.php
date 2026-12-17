@@ -169,6 +169,8 @@ final class MessagesTest extends TestCase {
 		self::assertSame( Terms::TEST_MODE_NOTICE, Messages::test_mode_notice() );
 		self::assertSame( CustomerMessages::TEST_MODE, Messages::test_mode_notice() );
 		self::assertSame( Terms::ACCEPTED_COINS, Messages::accepted_coins() );
+		self::assertSame( Terms::REQUESTED, Messages::requested_label() );
+		self::assertSame( Terms::STATUS_BELOW_MINIMUM, Messages::below_minimum_heading() );
 		self::assertSame( Terms::RECEIVED, Messages::received_label() );
 		self::assertSame( Terms::REMAINING, Messages::remaining_label() );
 		self::assertSame(

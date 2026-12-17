@@ -20,12 +20,12 @@ WooCommerce > Settings > Payments > Liddie:
 
 | Setting | What to enter |
 | --- | --- |
-| Environment | Sandbox (test payments), keys `lid_test_...`; Production (real payments), keys `lid_live_...`. Switching clears the stored key and secret. While the sandbox is active the checkout (classic and blocks) shows "Test mode: no real money is moved." under the payment method. |
+| Environment | Sandbox (test payments), keys `lid_test_...`; Production (real payments), keys `lid_live_...`. Switching clears the stored key and secret. While the sandbox is active the checkout (classic and blocks) shows "Test mode: no real money is moved." at the top of the payment method, above the coins (as the other Liddie plugins do). |
 | API key | A key with the `payments:read` and `payments:create` permissions. Stored server-side in a non-autoloaded option, shown only masked, never logged. |
 | Webhook signing secret | The 64-character hexadecimal secret shown once when you create the webhook in the Liddie dashboard. |
 | Webhook URL | Read-only. Add it as the webhook endpoint in the Liddie dashboard. |
 | Accepted coins | Empty: the payer chooses the coin on the Liddie page. One: every payment uses it. Several: the payer picks one at checkout. |
-| Payment lifetime | Minutes before an unpaid payment expires (1 to 2880); empty uses the Liddie default. |
+| Payment lifetime (minutes) | Whole minutes before an unpaid payment expires (1 to 2880); empty uses the Liddie default. Stored and sent in seconds; the form always shows minutes. |
 | Order reference prefix | Prefix of the `merchantOrderId` sent to Liddie (default `woo-`). |
 | Debug log | Detailed lines in WooCommerce > Status > Logs (source `liddie-for-woocommerce`). Secrets are always redacted. |
 

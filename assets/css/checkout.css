@@ -178,7 +178,8 @@
 	height: auto;
 }
 
-/* Sandbox: a small, quiet notice under the option (same look as the PrestaShop module). */
+/* Sandbox: a small, quiet notice at the top of the option, above the coins (same place and
+   look as the PrestaShop and OpenCart modules). */
 .liddie-checkout__test-mode {
 	padding: 6px 10px;
 	border-left: 3px solid #2262ff;

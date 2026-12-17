@@ -98,7 +98,8 @@ final class ReturnPageTest extends IntegrationCase {
 
 		[ $html, $heading ] = $this->visit( $order );
 
-		self::assertSame( Terms::STATUS_AWAITING_PAYMENT, $heading, 'the order still awaits payment' );
+		self::assertSame( Terms::STATUS_BELOW_MINIMUM, $heading, 'the heading says what the sentence below it says' );
+		self::assertNotSame( Terms::STATUS_AWAITING_PAYMENT, $heading );
 		self::assertNotSame( Terms::STATUS_PAYMENT_NOT_FOUND, $heading );
 		self::assertStringContainsString( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '23.00', 'EUR' ), str_replace( "\u{00A0}", ' ', $html ) );
 		self::assertStringNotContainsString( CustomerMessages::STATUS_UNKNOWN, $html );

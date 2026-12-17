@@ -200,6 +200,10 @@ final class CurrencyPicker {
 	 */
 	public static function render_classic( string $description ): void {
 		echo '<div class="liddie-checkout">';
+		// Sandbox: the notice comes first, above the coins (as in the other Liddie plugins).
+		if ( GatewayOptions::is_sandbox() ) {
+			echo '<p class="liddie-checkout__test-mode">' . esc_html( Messages::test_mode_notice() ) . '</p>';
+		}
 		if ( '' !== trim( $description ) ) {
 			echo '<div class="liddie-checkout__description">' . wp_kses_post( wpautop( wptexturize( $description ) ) ) . '</div>';
 		}
@@ -243,9 +247,6 @@ final class CurrencyPicker {
 			}
 		}
 		echo '<p class="liddie-checkout__note">' . esc_html__( 'You will complete the payment on a secure Liddie payment page. Your order is confirmed once the payment is received.', 'liddie-for-woocommerce' ) . '</p>';
-		if ( GatewayOptions::is_sandbox() ) {
-			echo '<p class="liddie-checkout__test-mode">' . esc_html( Messages::test_mode_notice() ) . '</p>';
-		}
 		echo '</div>';
 	}
 

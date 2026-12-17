@@ -209,6 +209,14 @@ final class CheckoutTest extends TestCase {
 			CurrencyPicker::render_classic( '' );
 			$html = (string) ob_get_clean();
 			self::assertSame( $shown, str_contains( $html, '<p class="liddie-checkout__test-mode">' . Terms::TEST_MODE_NOTICE . '</p>' ), $environment );
+			if ( $shown ) {
+				// Above the coins, as in the PrestaShop and OpenCart modules.
+				$notice = strpos( $html, 'liddie-checkout__test-mode' );
+				$coins  = strpos( $html, '<fieldset class="liddie-currencies">' );
+				self::assertIsInt( $notice );
+				self::assertIsInt( $coins );
+				self::assertLessThan( $coins, $notice, $environment );
+			}
 		}
 	}
 

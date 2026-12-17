@@ -49,9 +49,10 @@ final class OrderPanelTest extends IntegrationCase {
 		$html = self::panel( $order );
 
 		self::assertTrue( OrderRepository::needs_review( self::fresh( $order ) ), 'the mismatch is held for review' );
-		self::assertStringContainsString( "0.42498687\u{00A0}LTC (31.00\u{00A0}EUR)", $html, 'Invoiced names what Liddie invoiced, not the order total' );
+		self::assertStringContainsString( "<dt>Requested</dt><dd>0.42498687\u{00A0}LTC (31.00\u{00A0}EUR)", $html, 'Requested names what Liddie asked for, not the order total' );
 		self::assertStringContainsString( "Order total</dt><dd class=\"liddie-order-panel__mismatch\">32.00\u{00A0}EUR", $html );
-		self::assertStringContainsString( 'Does not match the amount Liddie invoiced.', $html );
+		self::assertStringContainsString( 'Does not match the amount Liddie requested.', $html );
+		self::assertStringNotContainsString( 'Invoiced', $html, 'one word per concept: Terms::REQUESTED' );
 		self::assertStringNotContainsString( "(32.00\u{00A0}EUR)", $html );
 		self::assertStringNotContainsString( '<dt>Remaining</dt>', $html, 'paid in full: nothing remaining, not a zero row' );
 		self::assertNull( ReturnPage::remaining_text( self::fresh( $order ) ), 'nothing due' );
@@ -68,6 +69,32 @@ final class OrderPanelTest extends IntegrationCase {
 		self::assertStringContainsString( "Order total</dt><dd>40.00\u{00A0}EUR", $html );
 		self::assertStringNotContainsString( 'Does not match', $html );
 		self::assertStringContainsString( '<dd>' . Terms::STATUS_AWAITING_PAYMENT . '</dd>', $html, 'the term table status word' );
+		self::assertStringContainsString( "<dt>Received</dt><dd>0\u{00A0}LTC", $html, 'nothing received yet: 0' );
+	}
+
+	public function test_the_payment_rows_are_coin_requested_received_remaining_in_that_order(): void {
+		$order   = $this->order( '35.00', 'EUR' );
+		$payment = $this->payment_for( $order );
+		$this->api->settle(
+			$payment,
+			'PARTIALLY_PAID',
+			array(
+				'amountPaid'      => 0.25,
+				'amountPaidExact' => '0.25',
+			)
+		);
+		CoreFactory::core()->returnHandler()->handle( (string) $order->get_id() );
+
+		$html      = self::panel( $order );
+		$positions = array();
+		foreach ( array( Terms::COIN, Terms::REQUESTED, Terms::RECEIVED, Terms::REMAINING ) as $term ) {
+			$at = strpos( $html, '<dt>' . $term . '</dt>' );
+			self::assertIsInt( $at, $term );
+			$positions[] = $at;
+		}
+		$sorted = $positions;
+		sort( $sorted );
+		self::assertSame( $sorted, $positions );
 	}
 
 	public function test_no_amount_in_the_panel_can_wrap_apart_from_its_currency(): void {

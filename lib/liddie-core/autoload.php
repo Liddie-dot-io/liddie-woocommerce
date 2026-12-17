@@ -68,6 +68,7 @@ spl_autoload_register(static function (string $class): void {
         'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Service\\SettlementApplier' => '/core/Service/SettlementApplier.php',
         'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Service\\WebhookHandler' => '/core/Service/WebhookHandler.php',
         'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Service\\WebhookResponse' => '/core/Service/WebhookResponse.php',
+        'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Settings\\PaymentLifetime' => '/core/Settings/PaymentLifetime.php',
         'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Settings\\SecretMask' => '/core/Settings/SecretMask.php',
         'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Settings\\SettingsValidator' => '/core/Settings/SettingsValidator.php',
         'LiddieWooCommerce\\Vendor\\Liddie\\PluginCore\\Settings\\ValidationResult' => '/core/Settings/ValidationResult.php',

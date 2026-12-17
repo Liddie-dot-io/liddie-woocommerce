@@ -172,6 +172,8 @@ final class Gateway extends \WC_Payment_Gateway {
 	public function admin_options(): void {
 		SettingsForm::render_header();
 		$this->form_fields = SettingsForm::mark_invalid( $this->form_fields );
+		// The lifetime is stored in seconds (what the API takes) and typed in minutes.
+		$this->settings['expires_in'] = SettingsForm::lifetime_minutes( $this->settings['expires_in'] ?? '' );
 		// After a refused save, show what the merchant typed (with the error), not the stored value.
 		$this->settings = array_merge( $this->settings, SettingsForm::rejected_input() );
 		parent::admin_options();

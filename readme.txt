@@ -65,7 +65,7 @@ This plugin connects to the Liddie API to create and read payments. It is requir
 
 = Do I need a Liddie account? =
 
-Yes. Create a merchant account at https://liddie.io and an API key in the dashboard. Use a sandbox key (lid_test_) to test without real funds. While the sandbox environment is active, the checkout shows "Test mode: no real money is moved." under the payment method.
+Yes. Create a merchant account at https://liddie.io and an API key in the dashboard. Use a sandbox key (lid_test_) to test without real funds. While the sandbox environment is active, the checkout shows "Test mode: no real money is moved." at the top of the payment method, above the coins.
 
 = When is an order marked as paid? =
 
@@ -119,7 +119,7 @@ WooCommerce > Status > Logs, source `liddie-for-woocommerce`. Turn on "Debug log
 * One wording with every Liddie store plugin: coin names such as "USDT (Tron)", "Choose a coin", "Minimum 23.00 EUR" and the status words come from the shared term table.
 * Coins below their minimum are disabled before the click, from the published minimum list.
 * Official Litecoin colour for the LTC icon.
-* The order panel shows the amount Liddie invoiced next to the order total and marks a difference.
+* The order panel shows the amount Liddie requested next to the order total and marks a difference.
 * A refused settings save keeps what you typed, next to the error.
 * Block themes: the order-received heading names the payment state (Expired, Cancelled, ...).
 * The settings header wraps cleanly on narrow screens.

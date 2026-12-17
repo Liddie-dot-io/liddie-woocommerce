@@ -114,6 +114,14 @@ final class Messages {
 	}
 
 	/**
+	 * The heading of an order whose payment Liddie refused below the minimum
+	 * (Terms::STATUS_BELOW_MINIMUM), above the below-minimum sentence on the return page.
+	 */
+	public static function below_minimum_heading(): string {
+		return __( 'Amount below the minimum', 'liddie-for-woocommerce' );
+	}
+
+	/**
 	 * The payer's message for a total below the minimum (CustomerMessages::belowMinimum() in the
 	 * order context): "for the selected payment method" when a coin was chosen, "to pay with
 	 * crypto" when the payer picks the coin on Liddie (null ticker); "may be below" when Liddie
@@ -127,27 +135,27 @@ final class Messages {
 	public static function below_minimum( ?string $ticker, bool $certain = true, ?array $figure = null ): string {
 		if ( ! $certain ) {
 			return null === $ticker
-				? __( 'This amount may be below the minimum to pay with crypto. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' )
-				: __( 'This amount may be below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
+				? __( 'This amount may be below the minimum to pay with crypto. Please choose another payment method or add items to your order.', 'liddie-for-woocommerce' )
+				: __( 'This amount may be below the minimum for the selected payment method. Please choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
 		}
 		if ( null !== $figure ) {
 			return null === $ticker
 				? sprintf(
 					/* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
-					__( 'This amount is below the minimum to pay with crypto (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
+					__( 'This amount is below the minimum to pay with crypto (minimum %1$s %2$s). Please choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
 					$figure[0],
 					$figure[1]
 				)
 				: sprintf(
 					/* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
-					__( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
+					__( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Please choose another payment method or add items to your order.', 'liddie-for-woocommerce' ),
 					$figure[0],
 					$figure[1]
 				);
 		}
 		return null === $ticker
-			? __( 'This amount is below the minimum to pay with crypto. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' )
-			: __( 'This amount is below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
+			? __( 'This amount is below the minimum to pay with crypto. Please choose another payment method or add items to your order.', 'liddie-for-woocommerce' )
+			: __( 'This amount is below the minimum for the selected payment method. Please choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
 	}
 
 	/**
@@ -156,6 +164,14 @@ final class Messages {
 	 */
 	public static function test_mode_notice(): string {
 		return __( 'Test mode: no real money is moved.', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * The amount the payment asked for (Terms::REQUESTED), the first of the three payment rows
+	 * of the admin order panel; never "Invoiced".
+	 */
+	public static function requested_label(): string {
+		return __( 'Requested', 'liddie-for-woocommerce' );
 	}
 
 	/**

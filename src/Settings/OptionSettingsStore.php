@@ -13,6 +13,7 @@ use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Environment;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Settings;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\StoreId;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\SettingsStore;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Settings\PaymentLifetime;
 use Liddie\WooCommerce\Log\WcLogger;
 
 defined( 'ABSPATH' ) || exit;
@@ -48,6 +49,8 @@ final class OptionSettingsStore implements SettingsStore {
 				$expires_in = null;
 			}
 		}
+		// Whole minutes, as the form shows it (a value saved in seconds by an earlier version).
+		$expires_in   = PaymentLifetime::normalizeSeconds( $expires_in );
 		$pay_currency = 1 === count( $currencies ) ? $currencies[0] : null;
 		try {
 			return new Settings(

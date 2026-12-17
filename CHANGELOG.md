@@ -6,7 +6,28 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ## [Unreleased]
 
+### Changed
+
+- One wording and layout across the four Liddie plugins (core 1d5d13f term table):
+  - the sandbox notice "Test mode: no real money is moved." comes first in the payment method,
+    above the coins, in the classic checkout and the Checkout block (it was at the bottom; the
+    PrestaShop and OpenCart modules show it on top);
+  - the order panel rows are Coin, Order total, then Requested / Received / Remaining
+    (`Terms::REQUESTED`, it said "Invoiced"; the mismatch note says "Does not match the amount
+    Liddie requested."). Received reads 0 before a deposit;
+  - the return page of an order Liddie refused below the minimum is headed "Amount below the
+    minimum" (`Terms::STATUS_BELOW_MINIMUM`) instead of "Awaiting payment", which contradicted
+    the sentence under it;
+  - every below-minimum sentence closes with "Please choose another payment method ..." like
+    the other refusals; the lifetime field takes its bounds from the core
+    (`Settings\PaymentLifetime`).
+- Core bundle rebuilt from liddie-plugin-core 1d5d13f.
+
 ### Fixed
+
+- The "Payment lifetime (minutes)" field showed the stored value in seconds (a saved 60 read
+  3600), so the next save refused it as over 2880 minutes. The form now shows whole minutes; a
+  value saved in seconds by an earlier version shows, and is sent, as the nearest whole minute.
 
 - The Checkout block ignored a total Liddie had refused: it received only the core's thresholds,
   which do not know the refusal record, so a coin the classic checkout disabled stayed

@@ -90,17 +90,23 @@ final class OrderPanel {
 		$order_total = OrderRepository::plain_total( $order );
 		$invoiced    = self::invoiced_fiat( $order );
 		// The crypto shares are valued against what Liddie invoiced, else the order total.
-		$basis = null === $invoiced ? $order_total : $invoiced[0];
-		$unit  = null === $invoiced ? $order->get_currency() : $invoiced[1];
-		if ( '' !== $amount ) {
-			self::row( __( 'Invoiced', 'liddie-for-woocommerce' ), $amount . ' ' . $currency . ( null === $invoiced ? '' : ' (' . $invoiced[0] . ' ' . $invoiced[1] . ')' ) );
-		}
+		$basis    = null === $invoiced ? $order_total : $invoiced[0];
+		$unit     = null === $invoiced ? $order->get_currency() : $invoiced[1];
 		$mismatch = null !== $invoiced && ! self::same_amount( $invoiced, $order_total, $order->get_currency() );
 		echo '<dt>' . esc_html__( 'Order total', 'liddie-for-woocommerce' ) . '</dt><dd' . ( $mismatch ? ' class="liddie-order-panel__mismatch"' : '' ) . '>' . esc_html( Messages::keep_figures_together( $order_total . ' ' . $order->get_currency() ) );
 		if ( $mismatch ) {
-			echo '<span class="liddie-order-panel__mismatch-note">' . esc_html__( 'Does not match the amount Liddie invoiced.', 'liddie-for-woocommerce' ) . '</span>';
+			echo '<span class="liddie-order-panel__mismatch-note">' . esc_html__( 'Does not match the amount Liddie requested.', 'liddie-for-woocommerce' ) . '</span>';
 		}
 		echo '</dd>';
+		// The payment figures, in the order and with the words of every Liddie plugin:
+		// Requested / Received / Remaining (Terms::REQUESTED, RECEIVED, REMAINING).
+		if ( '' !== $amount ) {
+			self::row( Messages::requested_label(), $amount . ' ' . $currency . ( null === $invoiced ? '' : ' (' . $invoiced[0] . ' ' . $invoiced[1] . ')' ) );
+			if ( '' === $received ) {
+				// Nothing reported yet: 0, never a guessed Remaining.
+				self::row( Messages::received_label(), '0 ' . $currency );
+			}
+		}
 		if ( '' !== $received ) {
 			$share = self::fiat_share( $received, $amount, $basis );
 			self::row( Messages::received_label(), $received . ' ' . $currency . ( null === $share ? '' : ' (' . self::about( $share, $unit ) . ')' ) );

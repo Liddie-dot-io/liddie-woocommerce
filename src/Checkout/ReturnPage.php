@@ -294,7 +294,9 @@ final class ReturnPage {
 
 	/**
 	 * The heading of an order read in this request, or null to keep WooCommerce's. An order
-	 * Liddie refused as below the minimum is still awaiting payment, not "Payment not found".
+	 * Liddie refused as below the minimum is headed "Amount below the minimum"
+	 * (Terms::STATUS_BELOW_MINIMUM) above the below-minimum sentence: neither "Payment not
+	 * found" nor "Awaiting payment", which would contradict it.
 	 *
 	 * @param int $order_id Order id.
 	 */
@@ -304,7 +306,7 @@ final class ReturnPage {
 			return null;
 		}
 		if ( CustomerStatus::Unknown === $status && isset( self::$refusals[ $order_id ] ) ) {
-			return Messages::status_label( CustomerStatus::AwaitingPayment );
+			return Messages::below_minimum_heading();
 		}
 		return self::title_for( $status, self::$stages[ $order_id ] ?? self::CHECKING );
 	}

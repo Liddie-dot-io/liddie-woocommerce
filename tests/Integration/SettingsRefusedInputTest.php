@@ -25,6 +25,27 @@ final class SettingsRefusedInputTest extends IntegrationCase {
 		}
 	}
 
+	public function test_a_saved_lifetime_shows_in_the_minutes_it_was_typed_in(): void {
+		wp_set_current_user( 1 );
+		$_POST = array(
+			'woocommerce_liddie_enabled'        => '1',
+			'woocommerce_liddie_environment'    => 'sandbox',
+			'woocommerce_liddie_api_key'        => '',
+			'woocommerce_liddie_webhook_secret' => '',
+			'woocommerce_liddie_expires_in'     => '45',
+			'woocommerce_liddie_order_prefix'   => 'woo-',
+		);
+		$gateway = new Gateway();
+		self::assertTrue( $gateway->process_admin_options() );
+		self::assertSame( '2700', GatewayOptions::get( 'expires_in' ), 'stored in seconds' );
+
+		ob_start();
+		( new Gateway() )->admin_options();
+		$html = (string) ob_get_clean();
+
+		self::assertMatchesRegularExpression( '/name="woocommerce_liddie_expires_in"[^>]*value="45"/', $html, 'shown in minutes, as typed' );
+	}
+
 	public function test_a_refused_save_shows_what_the_merchant_typed_with_the_error(): void {
 		wp_set_current_user( 1 );
 		$before = GatewayOptions::all();

@@ -173,13 +173,13 @@
 		if ( currencies.length === 1 ) {
 			return lowest
 				? /* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
-				keepFiguresTogether( sprintf( __( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ), lowest.amount, lowest.currency ) )
-				: __( 'This amount is below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
+				keepFiguresTogether( sprintf( __( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Please choose another payment method or add items to your order.', 'liddie-for-woocommerce' ), lowest.amount, lowest.currency ) )
+				: __( 'This amount is below the minimum for the selected payment method. Please choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
 		}
 		return lowest
 			? /* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
-			keepFiguresTogether( sprintf( __( 'This amount is below the minimum to pay with crypto (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ), lowest.amount, lowest.currency ) )
-			: __( 'This amount is below the minimum to pay with crypto. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
+			keepFiguresTogether( sprintf( __( 'This amount is below the minimum to pay with crypto (minimum %1$s %2$s). Please choose another payment method or add items to your order.', 'liddie-for-woocommerce' ), lowest.amount, lowest.currency ) )
+			: __( 'This amount is below the minimum to pay with crypto. Please choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
 	};
 
 	const cartTotal = ( billing ) => {
@@ -260,6 +260,10 @@
 		);
 
 		const children = [];
+		// Sandbox: the notice comes first, above the coins (as in the other Liddie plugins).
+		if ( data.testMode === true ) {
+			children.push( el( 'p', { key: 't', className: 'liddie-checkout__test-mode' }, __( 'Test mode: no real money is moved.', 'liddie-for-woocommerce' ) ) );
+		}
 		if ( data.description ) {
 			children.push( el( 'p', { key: 'd', className: 'liddie-checkout__description' }, decodeEntities( data.description ) ) );
 		}
@@ -306,9 +310,6 @@
 				__( 'You will complete the payment on a secure Liddie payment page. Your order is confirmed once the payment is received.', 'liddie-for-woocommerce' )
 			)
 		);
-		if ( data.testMode === true ) {
-			children.push( el( 'p', { key: 't', className: 'liddie-checkout__test-mode' }, __( 'Test mode: no real money is moved.', 'liddie-for-woocommerce' ) ) );
-		}
 		return el( 'div', { className: 'liddie-checkout' }, children );
 	};
 
