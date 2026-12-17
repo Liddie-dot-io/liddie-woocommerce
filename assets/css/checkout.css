@@ -15,7 +15,8 @@
 
 .liddie-currencies {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	/* Two short tiles per row down to small phones, so "Place order" stays close. */
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
 	gap: 8px;
 	margin: 0;
 	padding: 0;
@@ -33,12 +34,14 @@
 
 .liddie-currency {
 	position: relative;
-	display: flex;
-	flex-wrap: wrap;
+	display: grid;
+	grid-template-columns: 24px minmax(0, 1fr);
 	align-items: center;
-	gap: 4px 10px;
+	column-gap: 10px;
+	min-height: 3.6em;
+	box-sizing: border-box;
 	margin: 0 !important;
-	padding: 10px 12px;
+	padding: 8px 10px;
 	border: 1px solid rgba(0, 0, 0, 0.16);
 	border-radius: 6px;
 	background: transparent;
@@ -69,9 +72,16 @@
 	outline-offset: 2px;
 }
 
+/* Disabled: dashed border and a grey icon; the text keeps the theme color (readable on any
+   payment box background), and the minimum line says why. */
 .liddie-currency.is-disabled {
 	cursor: not-allowed;
-	opacity: 0.55;
+	border-style: dashed;
+}
+
+.liddie-currency.is-disabled .liddie-currency__icon {
+	filter: grayscale(1);
+	opacity: 0.6;
 }
 
 .liddie-currency__icon {
@@ -86,6 +96,7 @@
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .liddie-currency__name {
@@ -98,8 +109,14 @@
 }
 
 .liddie-currency__minimum {
-	flex-basis: 100%;
 	font-size: 0.8em;
+	font-weight: 600;
+}
+
+@media (max-width: 339px) {
+	.liddie-currencies {
+		grid-template-columns: 1fr;
+	}
 }
 
 .liddie-single {
