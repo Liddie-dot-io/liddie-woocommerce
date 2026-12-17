@@ -159,6 +159,22 @@ final class Messages {
 	}
 
 	/**
+	 * What Liddie received so far on a partially paid payment (Terms::RECEIVED): the payer's
+	 * return page and the admin order panel use the same word.
+	 */
+	public static function received_label(): string {
+		return __( 'Received', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * What is still due on a partially paid payment (Terms::REMAINING), payer and admin alike;
+	 * the term tests ban the local variants this panel and other stores used before.
+	 */
+	public static function remaining_label(): string {
+		return __( 'Remaining', 'liddie-for-woocommerce' );
+	}
+
+	/**
 	 * Label of the setting that lists the coins the payer may choose from (Terms::ACCEPTED_COINS).
 	 */
 	public static function accepted_coins(): string {
@@ -205,9 +221,9 @@ final class Messages {
 			case PaymentCreationFailed::ORDER_NOT_PAYABLE:
 				return __( 'This order cannot be paid. Please contact the store.', 'liddie-for-woocommerce' );
 			case PaymentCreationFailed::UNSUPPORTED_CURRENCY:
-				return __( 'This payment method does not support the currency of this order.', 'liddie-for-woocommerce' );
+				return __( 'This payment method does not support the currency of this order. Please choose another payment method.', 'liddie-for-woocommerce' );
 			case PaymentCreationFailed::INVALID_AMOUNT:
-				return __( 'This order total cannot be paid with this payment method.', 'liddie-for-woocommerce' );
+				return __( 'This order total cannot be paid with this payment method. Please choose another payment method.', 'liddie-for-woocommerce' );
 			case PaymentCreationFailed::BELOW_MINIMUM:
 				// The minimum Liddie stated in the order currency (coded refusal), else the USD
 				// list figure for a USD order; a code-less refusal of a total that is only possibly

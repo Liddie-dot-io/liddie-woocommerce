@@ -363,8 +363,8 @@ final class ReturnPage {
 	public static function partial_figures( array $remaining ): array {
 		$symbol = Terms::symbol( $remaining['unit'] );
 		return array(
-			array( __( 'Received', 'liddie-for-woocommerce' ), $remaining['received'] . ' ' . $symbol ),
-			array( __( 'Remaining', 'liddie-for-woocommerce' ), $remaining['due'] . ' ' . $symbol ),
+			array( Messages::received_label(), $remaining['received'] . ' ' . $symbol ),
+			array( Messages::remaining_label(), $remaining['due'] . ' ' . $symbol ),
 		);
 	}
 

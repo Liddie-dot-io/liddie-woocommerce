@@ -169,6 +169,8 @@ final class MessagesTest extends TestCase {
 		self::assertSame( Terms::TEST_MODE_NOTICE, Messages::test_mode_notice() );
 		self::assertSame( CustomerMessages::TEST_MODE, Messages::test_mode_notice() );
 		self::assertSame( Terms::ACCEPTED_COINS, Messages::accepted_coins() );
+		self::assertSame( Terms::RECEIVED, Messages::received_label() );
+		self::assertSame( Terms::REMAINING, Messages::remaining_label() );
 		self::assertSame(
 			array(
 				'sandbox'    => Terms::ENVIRONMENT_SANDBOX,
@@ -242,6 +244,8 @@ final class MessagesTest extends TestCase {
 			'Accepted currencies',
 			'With one currency',
 			'Each currency has a minimum',
+			'Outstanding',
+			'Still to pay',
 		);
 		foreach ( self::source_files() as $file ) {
 			$source = (string) file_get_contents( $file );

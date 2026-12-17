@@ -53,7 +53,7 @@ final class OrderPanelTest extends IntegrationCase {
 		self::assertStringContainsString( "Order total</dt><dd class=\"liddie-order-panel__mismatch\">32.00\u{00A0}EUR", $html );
 		self::assertStringContainsString( 'Does not match the amount Liddie invoiced.', $html );
 		self::assertStringNotContainsString( "(32.00\u{00A0}EUR)", $html );
-		self::assertStringNotContainsString( 'Outstanding', $html, 'paid in full: nothing outstanding, not a zero row' );
+		self::assertStringNotContainsString( '<dt>Remaining</dt>', $html, 'paid in full: nothing remaining, not a zero row' );
 		self::assertNull( ReturnPage::remaining_text( self::fresh( $order ) ), 'nothing due' );
 	}
 
@@ -86,7 +86,7 @@ final class OrderPanelTest extends IntegrationCase {
 		$html = self::panel( $order );
 
 		self::assertStringContainsString( "0.25\u{00A0}LTC (about 17.50\u{00A0}EUR)", $html, 'Received' );
-		self::assertStringContainsString( "<dt>Outstanding</dt><dd>0.25\u{00A0}LTC (about 17.50\u{00A0}EUR)", $html );
+		self::assertStringContainsString( "<dt>Remaining</dt><dd>0.25\u{00A0}LTC (about 17.50\u{00A0}EUR)", $html );
 		self::assertSame(
 			array(
 				'received' => '0.25',

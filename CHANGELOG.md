@@ -44,6 +44,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ### Changed
 
+- Bundled core at a8d8601: the admin order panel row "Outstanding" is "Remaining", the same
+  word as the return page (`Terms::RECEIVED` / `Terms::REMAINING`, both through
+  `Messages::received_label()` / `remaining_label()`); the term scan bans "Outstanding" and
+  "Still to pay". The unsupported-currency and invalid-amount refusals end with "Please
+  choose another payment method." (core sentences).
 - Bundled core at 5ccd305 (core 0.3.0 plus the Unreleased changes): one rule for published
   minimums (a certain refusal is the final word; a USD store now uses the figure Liddie stated;
   a figure is kept only with its USD anchor). Payer refusal texts follow

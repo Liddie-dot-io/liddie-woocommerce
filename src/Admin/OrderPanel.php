@@ -103,11 +103,11 @@ final class OrderPanel {
 		echo '</dd>';
 		if ( '' !== $received ) {
 			$share = self::fiat_share( $received, $amount, $basis );
-			self::row( __( 'Received', 'liddie-for-woocommerce' ), $received . ' ' . $currency . ( null === $share ? '' : ' (' . self::about( $share, $unit ) . ')' ) );
+			self::row( Messages::received_label(), $received . ' ' . $currency . ( null === $share ? '' : ' (' . self::about( $share, $unit ) . ')' ) );
 			$due = Decimal::subtract( $amount, $received );
 			if ( null !== $due && Decimal::isPositive( $due ) ) {
 				$due_share = self::fiat_share( $due, $amount, $basis );
-				self::row( __( 'Outstanding', 'liddie-for-woocommerce' ), $due . ' ' . $currency . ( null === $due_share ? '' : ' (' . self::about( $due_share, $unit ) . ')' ) );
+				self::row( Messages::remaining_label(), $due . ' ' . $currency . ( null === $due_share ? '' : ' (' . self::about( $due_share, $unit ) . ')' ) );
 			}
 		}
 		$latest = (string) end( $ids );
