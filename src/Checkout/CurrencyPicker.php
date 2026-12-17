@@ -195,7 +195,7 @@ final class CurrencyPicker {
 			}
 			echo '</fieldset>';
 			if ( null === $first_enabled ) {
-				echo '<p class="liddie-checkout__notice" role="alert">' . esc_html( self::all_below_text( $choices ) ) . '</p>';
+				echo '<p class="liddie-checkout__notice" role="alert">' . esc_html( Messages::keep_figures_together( self::all_below_text( $choices ) ) ) . '</p>';
 			}
 		} elseif ( 1 === count( $choices ) ) {
 			$choice = $choices[0];
@@ -213,9 +213,9 @@ final class CurrencyPicker {
 			) . '</span></p>';
 			$text = self::hint_text( $hint );
 			if ( $hint->isDisabled() ) {
-				echo '<p class="liddie-checkout__notice" role="alert">' . esc_html( self::all_below_text( $choices ) ) . '</p>';
+				echo '<p class="liddie-checkout__notice" role="alert">' . esc_html( Messages::keep_figures_together( self::all_below_text( $choices ) ) ) . '</p>';
 			} elseif ( null !== $text ) {
-				echo '<p class="liddie-currency__minimum">' . esc_html( $text ) . '</p>';
+				echo '<p class="liddie-currency__minimum">' . esc_html( Messages::keep_figures_together( $text ) ) . '</p>';
 			}
 		}
 		echo '<p class="liddie-checkout__note">' . esc_html__( 'You will complete the payment on a secure Liddie payment page. Your order is confirmed once the payment is received.', 'liddie-for-woocommerce' ) . '</p>';
@@ -242,7 +242,7 @@ final class CurrencyPicker {
 			disabled( $disabled, true, false ),
 			'' === $choice['icon'] ? '' : '<img class="liddie-currency__icon" src="' . esc_url( $choice['icon'] ) . '" alt="" width="24" height="24" />',
 			esc_html( $choice['label'] ),
-			null === $hint ? '' : '<span class="liddie-currency__minimum">' . esc_html( $hint ) . '</span>'
+			null === $hint ? '' : '<span class="liddie-currency__minimum">' . esc_html( Messages::keep_figures_together( $hint ) ) . '</span>'
 		);
 	}
 

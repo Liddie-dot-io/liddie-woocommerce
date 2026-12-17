@@ -41,6 +41,7 @@
     "scripts": {
         "test": "phpunit -c phpunit.xml.dist",
         "test:integration": "phpunit -c phpunit-integration.xml.dist",
+        "test:js": "node --test tests/js",
         "lint": "phpcs",
         "analyse": [
             "phpstan analyse --memory-limit=1G",

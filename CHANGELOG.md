@@ -6,6 +6,25 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-17
+
+### Fixed
+
+- An amount could wrap apart from its currency ("23.00" on one line, "EUR" on the next) in
+  narrow coin tiles, in the below-minimum notice and in the order panel cells (received,
+  outstanding, invoiced, order total). The space inside every figure is now a non-breaking space,
+  in the classic picker, the Checkout block script and the order panel; the term table wording is
+  unchanged.
+- The classic checkout at 1280px squeezed six coin tiles into one row, so names such as
+  "USDT (BNB Smart Chain)" wrapped into three lines. In a payment box at least 480px wide the
+  tiles are at least 180px wide and wrap to a second row; phones keep two tiles per row.
+
+### Changed
+
+- The term-parity test also scans the READMEs, the translation template, the plugin header and
+  any template or XML file, and a Node test (`node --test tests/js`) renders the Checkout block
+  script.
+
 ## [0.3.0] - 2026-12-17
 
 ### Changed

@@ -48,10 +48,10 @@ final class OrderPanelTest extends IntegrationCase {
 		$html = self::panel( $order );
 
 		self::assertTrue( OrderRepository::needs_review( self::fresh( $order ) ), 'the mismatch is held for review' );
-		self::assertStringContainsString( '0.42498687 LTC (31.00 EUR)', $html, 'Invoiced names what Liddie invoiced, not the order total' );
-		self::assertStringContainsString( 'Order total</dt><dd class="liddie-order-panel__mismatch">32.00 EUR', $html );
+		self::assertStringContainsString( "0.42498687\u{00A0}LTC (31.00\u{00A0}EUR)", $html, 'Invoiced names what Liddie invoiced, not the order total' );
+		self::assertStringContainsString( "Order total</dt><dd class=\"liddie-order-panel__mismatch\">32.00\u{00A0}EUR", $html );
 		self::assertStringContainsString( 'Does not match the amount Liddie invoiced.', $html );
-		self::assertStringNotContainsString( '(32.00 EUR)', $html );
+		self::assertStringNotContainsString( "(32.00\u{00A0}EUR)", $html );
 	}
 
 	public function test_a_matching_invoice_is_not_flagged(): void {
@@ -61,9 +61,29 @@ final class OrderPanelTest extends IntegrationCase {
 
 		$html = self::panel( $order );
 
-		self::assertStringContainsString( '0.5 LTC (40.00 EUR)', $html );
-		self::assertStringContainsString( 'Order total</dt><dd>40.00 EUR', $html );
+		self::assertStringContainsString( "0.5\u{00A0}LTC (40.00\u{00A0}EUR)", $html );
+		self::assertStringContainsString( "Order total</dt><dd>40.00\u{00A0}EUR", $html );
 		self::assertStringNotContainsString( 'Does not match', $html );
 		self::assertStringContainsString( '<dd>' . Terms::STATUS_AWAITING_PAYMENT . '</dd>', $html, 'the term table status word' );
+	}
+
+	public function test_no_amount_in_the_panel_can_wrap_apart_from_its_currency(): void {
+		$order   = $this->order( '35.00', 'EUR' );
+		$payment = $this->payment_for( $order );
+		$this->api->settle(
+			$payment,
+			'PARTIALLY_PAID',
+			array(
+				'amountPaid'      => 0.25,
+				'amountPaidExact' => '0.25',
+			)
+		);
+		CoreFactory::core()->returnHandler()->handle( (string) $order->get_id() );
+
+		$html = self::panel( $order );
+
+		self::assertStringContainsString( "0.25\u{00A0}LTC (about 17.50\u{00A0}EUR)", $html, 'Received' );
+		self::assertStringContainsString( "<dt>Outstanding</dt><dd>0.25\u{00A0}LTC (about 17.50\u{00A0}EUR)", $html );
+		self::assertDoesNotMatchRegularExpression( '/\\d [A-Z]{3}/', $html, 'a plain space inside a figure lets the cell wrap the currency alone' );
 	}
 }

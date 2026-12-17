@@ -98,7 +98,7 @@ final class OrderPanel {
 			self::row( __( 'Invoiced', 'liddie-for-woocommerce' ), $amount . ' ' . $currency . ( null === $invoiced ? '' : ' (' . $invoiced[0] . ' ' . $invoiced[1] . ')' ) );
 		}
 		$mismatch = null !== $invoiced && ! self::same_amount( $invoiced, $order_total, $order->get_currency() );
-		echo '<dt>' . esc_html__( 'Order total', 'liddie-for-woocommerce' ) . '</dt><dd' . ( $mismatch ? ' class="liddie-order-panel__mismatch"' : '' ) . '>' . esc_html( $order_total . ' ' . $order->get_currency() );
+		echo '<dt>' . esc_html__( 'Order total', 'liddie-for-woocommerce' ) . '</dt><dd' . ( $mismatch ? ' class="liddie-order-panel__mismatch"' : '' ) . '>' . esc_html( Messages::keep_figures_together( $order_total . ' ' . $order->get_currency() ) );
 		if ( $mismatch ) {
 			echo '<span class="liddie-order-panel__mismatch-note">' . esc_html__( 'Does not match the amount Liddie invoiced.', 'liddie-for-woocommerce' ) . '</span>';
 		}
@@ -280,7 +280,7 @@ final class OrderPanel {
 	 * @param string $value Value.
 	 */
 	private static function row( string $label, string $value ): void {
-		echo '<dt>' . esc_html( $label ) . '</dt><dd>' . esc_html( $value ) . '</dd>';
+		echo '<dt>' . esc_html( $label ) . '</dt><dd>' . esc_html( Messages::keep_figures_together( $value ) ) . '</dd>';
 	}
 
 	/**

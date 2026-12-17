@@ -4,7 +4,7 @@ Tags: crypto, payments, bitcoin, usdt, stablecoin
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 0.3.0
+Stable tag: 0.3.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -111,6 +111,10 @@ WooCommerce > Status > Logs, source `liddie-for-woocommerce`. Turn on "Debug log
 
 == Changelog ==
 
+= 0.3.1 =
+* An amount and its currency ("23.00 EUR") always stay on one line in the coin tiles, the checkout notices and the order panel.
+* On a wide checkout the coin tiles wrap to a second row instead of squeezing six into one row.
+
 = 0.3.0 =
 * One wording with every Liddie store plugin: coin names such as "USDT (Tron)", "Choose a coin", "Minimum 23.00 EUR" and the status words come from the shared term table.
 * Coins below their minimum are disabled before the click, from the published minimum list.
@@ -133,6 +137,9 @@ WooCommerce > Status > Logs, source `liddie-for-woocommerce`. Turn on "Debug log
 * First release: classic and block checkout, HPOS, cryptocurrency picker with minimums, verified webhooks, return page and scheduled payment check, order panel, connection test.
 
 == Upgrade Notice ==
+
+= 0.3.1 =
+Checkout layout fixes: amounts stay next to their currency and coin tiles wrap to a second row on wide screens.
 
 = 0.3.0 =
 Shared Liddie wording, coins below their minimum disabled before the click, and the invoiced amount on the order panel. Recommended for every store.

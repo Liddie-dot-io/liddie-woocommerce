@@ -27,6 +27,19 @@ defined( 'ABSPATH' ) || exit;
 final class Messages {
 
 	/**
+	 * Keeps every amount next to its currency on screen: the plain space between a figure and
+	 * the code that follows it ("23.00 EUR", "0.4 LTC", "0.2 USDT_POLYGON") becomes a
+	 * non-breaking space, so a narrow coin tile or an order panel cell never shows "23.00" on
+	 * one line and "EUR" on the next. The words of the term table stay exactly as the core
+	 * says them; only the space inside a figure changes. Apply it before escaping.
+	 *
+	 * @param string $text Text that may hold figures.
+	 */
+	public static function keep_figures_together( string $text ): string {
+		return (string) preg_replace( '/(?<=\d) (?=[A-Z][A-Z0-9_]{2,}\b)/', "\u{00A0}", $text );
+	}
+
+	/**
 	 * Default payment method title at checkout (Terms::PAYMENT_METHOD_TITLE).
 	 */
 	public static function method_title(): string {

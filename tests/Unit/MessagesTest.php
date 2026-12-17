@@ -110,6 +110,21 @@ final class MessagesTest extends TestCase {
 		self::assertSame( $expected, Terms::minimumLine( $input, 'EUR' ) );
 	}
 
+	/** @return iterable<string, array{string, string}> */
+	public static function figures(): iterable {
+		yield 'minimum line' => array( 'Minimum 23.00 EUR', "Minimum 23.00\u{00A0}EUR" );
+		yield 'crypto with a fiat share' => array( '0.23983072 LTC (about 17.50 EUR)', "0.23983072\u{00A0}LTC (about 17.50\u{00A0}EUR)" );
+		yield 'ticker with a network' => array( '0.5 USDT_POLYGON', "0.5\u{00A0}USDT_POLYGON" );
+		yield 'sentence' => array( 'below the minimum (minimum 4.60 EUR). Choose', "below the minimum (minimum 4.60\u{00A0}EUR). Choose" );
+		yield 'coin name' => array( 'USDT (BNB Smart Chain)', 'USDT (BNB Smart Chain)' );
+		yield 'a count before a word' => array( '15 orders need review', '15 orders need review' );
+	}
+
+	#[DataProvider( 'figures' )]
+	public function test_a_figure_stays_next_to_its_currency( string $text, string $expected ): void {
+		self::assertSame( $expected, Messages::keep_figures_together( $text ) );
+	}
+
 	public function test_term_helpers_say_exactly_what_the_core_term_table_says(): void {
 		self::assertSame( Terms::PAYMENT_METHOD_TITLE, Messages::method_title() );
 		self::assertSame( Terms::PAYMENT_METHOD_DESCRIPTION, Messages::method_description() );
@@ -124,20 +139,40 @@ final class MessagesTest extends TestCase {
 	}
 
 	/**
-	 * The plugin's source files (PHP and the blocks script) that render text.
+	 * Every shipped file that says something to a payer or a merchant: the PHP and scripts,
+	 * any template or XML (.tpl, .twig, .xml) under src and assets, the translation template,
+	 * the plugin header, and the READMEs that become the store listing.
 	 *
 	 * @return list<string>
 	 */
 	private static function source_files(): array {
 		$root  = dirname( __DIR__, 2 );
-		$files = array( $root . '/assets/js/blocks.js', $root . '/assets/js/admin.js' );
-		$it    = new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $root . '/src', \FilesystemIterator::SKIP_DOTS ) );
-		foreach ( $it as $file ) {
-			if ( $file instanceof \SplFileInfo && 'php' === $file->getExtension() ) {
-				$files[] = $file->getPathname();
+		$files = array(
+			$root . '/liddie-for-woocommerce.php',
+			$root . '/uninstall.php',
+			$root . '/README.md',
+			$root . '/readme.txt',
+			$root . '/languages/liddie-for-woocommerce.pot',
+		);
+		foreach ( array( '/src', '/assets' ) as $dir ) {
+			$it = new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $root . $dir, \FilesystemIterator::SKIP_DOTS ) );
+			foreach ( $it as $file ) {
+				if ( $file instanceof \SplFileInfo && in_array( $file->getExtension(), array( 'php', 'js', 'tpl', 'twig', 'xml' ), true ) ) {
+					$files[] = $file->getPathname();
+				}
 			}
 		}
+		foreach ( $files as $file ) {
+			self::assertFileIsReadable( $file );
+		}
 		return $files;
+	}
+
+	public function test_the_term_scan_covers_the_scripts_the_readmes_and_the_translation_template(): void {
+		$names = array_map( 'basename', self::source_files() );
+		foreach ( array( 'blocks.js', 'admin.js', 'README.md', 'readme.txt', 'liddie-for-woocommerce.pot', 'CurrencyPicker.php', 'OrderPanel.php' ) as $expected ) {
+			self::assertContains( $expected, $names );
+		}
 	}
 
 	public function test_no_local_variant_of_a_term_is_left_in_the_source(): void {

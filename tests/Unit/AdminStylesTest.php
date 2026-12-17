@@ -36,4 +36,12 @@ final class AdminStylesTest extends TestCase {
 		self::assertStringContainsString( 'flex-basis: 100%', $text, 'the text takes the full width under the logo' );
 		self::assertStringContainsString( 'border-left: 0', $text );
 	}
+
+	public function test_an_order_panel_value_breaks_between_words_and_only_a_long_id_anywhere(): void {
+		$css = (string) file_get_contents( dirname( __DIR__, 2 ) . '/assets/css/admin.css' );
+		$dd  = self::rule( $css, '.liddie-order-panel__list dd' );
+
+		self::assertStringNotContainsString( 'break-all', $dd, 'break-all splits "17.50" into "17.5" and "0"' );
+		self::assertStringContainsString( 'overflow-wrap: anywhere', $dd, 'a payment id longer than the column still wraps' );
+	}
 }

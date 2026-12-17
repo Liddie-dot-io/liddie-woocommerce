@@ -34,6 +34,10 @@ function wp_unslash( mixed $value ): mixed { return is_string( $value ) ? strips
 function sanitize_text_field( string $value ): string { return trim( preg_replace( '/[\r\n\t ]+/', ' ', strip_tags( $value ) ) ?? '' ); }
 function wp_parse_url( string $url, int $component = -1 ): mixed { return parse_url( $url, $component ); }
 function apply_filters( string $hook, mixed $value, mixed ...$args ): mixed { return $value; }
+function get_query_var( string $name, mixed $default_value = '' ): mixed { return $default_value; }
+function absint( mixed $value ): int { return abs( (int) $value ); }
+function checked( mixed $checked, mixed $current = true, bool $display = true ): string { return (string) $checked === (string) $current ? " checked='checked'" : ''; }
+function disabled( mixed $disabled, mixed $current = true, bool $display = true ): string { return (string) $disabled === (string) $current ? " disabled='disabled'" : ''; }
 
 function get_option( string $name, mixed $default_value = false ): mixed {
 	return array_key_exists( $name, Wp::$options ) ? Wp::$options[ $name ] : $default_value;

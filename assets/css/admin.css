@@ -164,7 +164,10 @@
 
 .liddie-order-panel__list dd {
 	margin: 0;
-	word-break: break-all;
+	/* Break between words; only a word longer than the column (a payment id) breaks inside.
+	   Amounts are joined to their currency with a non-breaking space by the panel. */
+	overflow-wrap: anywhere;
+	min-width: 0;
 	font-weight: 500;
 }
 

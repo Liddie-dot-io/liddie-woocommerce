@@ -170,6 +170,32 @@ final class CheckoutTest extends TestCase {
 		self::assertNull( CurrencyPicker::hint_text( self::hint_for( 'BTC', '30.00' ) ) );
 	}
 
+	public function test_a_coin_tile_never_breaks_the_minimum_figure_from_its_currency(): void {
+		self::accept( 'LTC', 'BTC' );
+		self::publish_sandbox();
+		Minimums::learn( self::btc_refusal(), 'BTC' );
+
+		ob_start();
+		CurrencyPicker::render_classic( '' );
+		$html = (string) ob_get_clean();
+
+		self::assertStringContainsString( "Minimum 23.00\u{00A0}EUR", $html );
+		self::assertStringNotContainsString( '23.00 EUR', $html, 'a plain space lets a narrow tile wrap "EUR" alone' );
+	}
+
+	public function test_the_single_coin_notice_keeps_its_figure_together(): void {
+		self::accept( 'BTC' );
+		self::publish_sandbox();
+		Minimums::learn( self::btc_refusal(), 'BTC' );
+
+		ob_start();
+		CurrencyPicker::render_classic( '' );
+		$html = (string) ob_get_clean();
+
+		self::assertStringContainsString( "(minimum 23.00\u{00A0}EUR)", $html );
+		self::assertStringNotContainsString( '23.00 EUR', $html );
+	}
+
 	public function test_a_minimum_liddie_stated_in_eur_is_exact(): void {
 		self::accept( 'LTC', 'BTC' );
 		self::publish_sandbox();

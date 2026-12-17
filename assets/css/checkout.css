@@ -124,6 +124,15 @@
 	}
 }
 
+/* A wide payment box (desktop): tiles at least 180px wide wrap to a second row instead of
+   squeezing six coins into one row, so a name such as "USDT (BNB Smart Chain)" keeps to at
+   most two lines. */
+@container (min-width: 480px) {
+	.liddie-currencies {
+		grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	}
+}
+
 @media (max-width: 339px) {
 	.liddie-currencies {
 		grid-template-columns: 1fr;

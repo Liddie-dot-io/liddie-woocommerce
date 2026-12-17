@@ -70,6 +70,16 @@
 	const isBelow = ( choice, total ) => minimumStatus( choice, total ) === 'below';
 
 	/**
+	 * Keeps every amount next to its currency (mirrors Messages::keep_figures_together()):
+	 * the space between a figure and the code after it becomes a non-breaking space, so a
+	 * narrow tile never shows "23.00" on one line and "EUR" on the next.
+	 *
+	 * @param {string} text Text that may hold figures.
+	 * @return {string} Text.
+	 */
+	const keepFiguresTogether = ( text ) => text.replace( /(\d) (?=[A-Z][A-Z0-9_]{2,}\b)/g, '$1\u00A0' );
+
+	/**
 	 * The line under a coin, or null (mirrors CurrencyPicker::hint_text()).
 	 *
 	 * @param {Object}      choice Coin choice.
@@ -84,7 +94,7 @@
 		const minimum = choice.minimum || {};
 		if ( typeof minimum.amount === 'string' ) {
 			/* translators: 1: minimum amount, for example 23.00; 2: store currency, for example EUR */
-			return sprintf( __( 'Minimum %1$s %2$s', 'liddie-for-woocommerce' ), minimum.amount, minimum.currency );
+			return keepFiguresTogether( sprintf( __( 'Minimum %1$s %2$s', 'liddie-for-woocommerce' ), minimum.amount, minimum.currency ) );
 		}
 		return status === 'below' ? __( 'Unavailable', 'liddie-for-woocommerce' ) : null;
 	};
@@ -109,7 +119,7 @@
 		}
 		return lowest
 			? /* translators: 1: the minimum amount, for example 4.60; 2: its currency, for example EUR */
-			sprintf( __( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ), lowest.amount, lowest.currency )
+			keepFiguresTogether( sprintf( __( 'This amount is below the minimum for the selected payment method (minimum %1$s %2$s). Choose another payment method or add items to your order.', 'liddie-for-woocommerce' ), lowest.amount, lowest.currency ) )
 			: __( 'This amount is below the minimum for the selected payment method. Choose another payment method or add items to your order.', 'liddie-for-woocommerce' );
 	};
 
