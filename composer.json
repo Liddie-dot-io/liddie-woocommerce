@@ -1,0 +1,47 @@
+{
+    "name": "liddie/liddie-for-woocommerce",
+    "description": "Liddie crypto payments for WooCommerce. Development tooling only: the plugin itself has no Composer runtime dependencies (the Liddie core and SDK ship scoped in lib/liddie-core).",
+    "type": "wordpress-plugin",
+    "license": "GPL-2.0-or-later",
+    "homepage": "https://liddie.io",
+    "authors": [
+        {
+            "name": "Liddie",
+            "email": "office@liddie.io",
+            "homepage": "https://liddie.io"
+        }
+    ],
+    "require": {
+        "php": ">=8.2"
+    },
+    "require-dev": {
+        "dealerdirect/phpcodesniffer-composer-installer": "^1.0",
+        "php-stubs/woocommerce-stubs": "*",
+        "php-stubs/wp-cli-stubs": "^3.0",
+        "phpcompatibility/phpcompatibility-wp": "^2.1",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5",
+        "szepeviktor/phpstan-wordpress": "^2.0",
+        "wp-coding-standards/wpcs": "^3.1"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Liddie\\WooCommerce\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "platform": {
+            "php": "8.2.29"
+        },
+        "sort-packages": true,
+        "allow-plugins": {
+            "dealerdirect/phpcodesniffer-composer-installer": true
+        }
+    },
+    "scripts": {
+        "test": "phpunit -c phpunit.xml.dist",
+        "test:integration": "phpunit -c phpunit-integration.xml.dist",
+        "lint": "phpcs",
+        "analyse": "phpstan analyse --memory-limit=1G"
+    }
+}

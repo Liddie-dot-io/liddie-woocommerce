@@ -1,0 +1,339 @@
+<?php
+/**
+ * The gateway settings screen.
+ *
+ * @package LiddieForWooCommerce
+ */
+
+declare(strict_types=1);
+
+namespace Liddie\WooCommerce\Settings;
+
+use Liddie\WooCommerce\Checkout\Currencies;
+use Liddie\WooCommerce\CoreFactory;
+use Liddie\WooCommerce\I18n\Messages;
+use Liddie\WooCommerce\Plugin;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFactory;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFailure;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Environment;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ConnectionTester;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Settings\SecretMask;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Settings\SettingsValidator;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Field definitions, the custom field types and the save path. Built on the WooCommerce
+ * settings API, so the screen looks like every other payment method. WooCommerce checks
+ * the settings nonce and the manage_woocommerce capability before saving; the gateway
+ * checks the capability again.
+ */
+final class SettingsForm {
+
+	/** Largest payment lifetime the merchant can set, in minutes (Liddie allows 48 hours). */
+	private const MAX_LIFETIME_MINUTES = 2880;
+
+	/**
+	 * WooCommerce form fields.
+	 *
+	 * @return array<string, array<string, mixed>>
+	 */
+	public static function fields(): array {
+		return array(
+			'enabled'          => array(
+				'title'   => __( 'Enable', 'liddie-for-woocommerce' ),
+				'type'    => 'checkbox',
+				'label'   => __( 'Offer Liddie crypto payments at checkout', 'liddie-for-woocommerce' ),
+				'default' => 'no',
+			),
+			'title'            => array(
+				'title'       => __( 'Title', 'liddie-for-woocommerce' ),
+				'type'        => 'safe_text',
+				'description' => __( 'The name of the payment method at checkout.', 'liddie-for-woocommerce' ),
+				'default'     => __( 'Pay with crypto', 'liddie-for-woocommerce' ),
+				'desc_tip'    => true,
+			),
+			'description'      => array(
+				'title'       => __( 'Description', 'liddie-for-woocommerce' ),
+				'type'        => 'textarea',
+				'description' => __( 'Shown under the title at checkout.', 'liddie-for-woocommerce' ),
+				'default'     => __( 'Pay with Bitcoin, USDT, USDC or another cryptocurrency.', 'liddie-for-woocommerce' ),
+				'desc_tip'    => true,
+			),
+			'connection_title' => array(
+				'title'       => __( 'Connection', 'liddie-for-woocommerce' ),
+				'type'        => 'title',
+				'description' => __( 'Create an API key and a webhook in the Liddie dashboard (Developers). Use the sandbox to test without real money.', 'liddie-for-woocommerce' ),
+			),
+			'environment'      => array(
+				'title'       => __( 'Environment', 'liddie-for-woocommerce' ),
+				'type'        => 'select',
+				'class'       => 'wc-enhanced-select',
+				'default'     => 'sandbox',
+				'options'     => array(
+					'sandbox'    => __( 'Sandbox (test payments)', 'liddie-for-woocommerce' ),
+					'production' => __( 'Production (real payments)', 'liddie-for-woocommerce' ),
+				),
+				'description' => __( 'Sandbox keys start with lid_test_, production keys with lid_live_. Switching the environment clears the stored key and secret.', 'liddie-for-woocommerce' ),
+			),
+			'api_key'          => array(
+				'title'       => __( 'API key', 'liddie-for-woocommerce' ),
+				'type'        => 'liddie_secret',
+				'description' => __( 'Needs the payments:read and payments:create permissions. Stored on this server only and never shown again.', 'liddie-for-woocommerce' ),
+			),
+			'webhook_secret'   => array(
+				'title'       => __( 'Webhook signing secret', 'liddie-for-woocommerce' ),
+				'type'        => 'liddie_secret',
+				'description' => __( 'The 64-character value shown once when you create the webhook in the Liddie dashboard.', 'liddie-for-woocommerce' ),
+			),
+			'webhook_url'      => array(
+				'title'       => __( 'Webhook URL', 'liddie-for-woocommerce' ),
+				'type'        => 'liddie_webhook_url',
+				'description' => __( 'Add this URL as a webhook endpoint in the Liddie dashboard.', 'liddie-for-woocommerce' ),
+			),
+			'connection'       => array(
+				'title' => __( 'Check the connection', 'liddie-for-woocommerce' ),
+				'type'  => 'liddie_connection',
+			),
+			'payments_title'   => array(
+				'title' => __( 'Payments', 'liddie-for-woocommerce' ),
+				'type'  => 'title',
+			),
+			'currencies'       => array(
+				'title'             => __( 'Accepted currencies', 'liddie-for-woocommerce' ),
+				'type'              => 'multiselect',
+				'class'             => 'wc-enhanced-select',
+				'css'               => 'min-width: 400px;',
+				'options'           => Currencies::options(),
+				'default'           => array(),
+				'description'       => __( 'Leave empty to let the payer choose on the Liddie payment page. With one currency every payment uses it; with several the payer picks one at checkout. Each currency has a minimum order set by Liddie.', 'liddie-for-woocommerce' ),
+				'custom_attributes' => array(
+					'data-placeholder' => __( 'The payer chooses on the Liddie payment page', 'liddie-for-woocommerce' ),
+				),
+			),
+			'expires_in'       => array(
+				'title'             => __( 'Payment lifetime (minutes)', 'liddie-for-woocommerce' ),
+				'type'              => 'number',
+				'default'           => '',
+				'placeholder'       => __( 'Liddie default', 'liddie-for-woocommerce' ),
+				'description'       => __( 'How long the payer has to send the payment, from 1 to 2880 minutes. Leave empty for the Liddie default.', 'liddie-for-woocommerce' ),
+				'desc_tip'          => true,
+				'custom_attributes' => array(
+					'min'  => '1',
+					'max'  => (string) self::MAX_LIFETIME_MINUTES,
+					'step' => '1',
+				),
+			),
+			'order_prefix'     => array(
+				'title'       => __( 'Order reference prefix', 'liddie-for-woocommerce' ),
+				'type'        => 'text',
+				'default'     => GatewayOptions::DEFAULT_PREFIX,
+				'description' => __( 'Added before the order number in the Liddie dashboard, for example woo-1042. Letters, digits, dashes and underscores, at most 16.', 'liddie-for-woocommerce' ),
+				'desc_tip'    => true,
+			),
+			'advanced_title'   => array(
+				'title' => __( 'Troubleshooting', 'liddie-for-woocommerce' ),
+				'type'  => 'title',
+			),
+			'debug'            => array(
+				'title'       => __( 'Debug log', 'liddie-for-woocommerce' ),
+				'type'        => 'checkbox',
+				'label'       => __( 'Write debug lines to the WooCommerce log', 'liddie-for-woocommerce' ),
+				'default'     => 'no',
+				'description' => __( 'Warnings and errors are always logged (WooCommerce > Status > Logs, source liddie-for-woocommerce). Keys and secrets are never written to the log.', 'liddie-for-woocommerce' ),
+			),
+		);
+	}
+
+	/**
+	 * The header above the settings table.
+	 */
+	public static function render_header(): void {
+		$environment = GatewayOptions::get( 'environment', 'sandbox' );
+		echo '<div class="liddie-admin-header">';
+		echo '<img class="liddie-admin-header__logo" src="' . esc_url( Plugin::asset_url( 'assets/images/liddie-logo.svg' ) ) . '" alt="' . esc_attr__( 'Liddie', 'liddie-for-woocommerce' ) . '" width="132" height="31" />';
+		echo '<div class="liddie-admin-header__text"><p>' . esc_html__( 'Accept crypto payments. Every payment is read back from Liddie with your API key before an order is marked as paid; webhooks only tell the store when to look.', 'liddie-for-woocommerce' ) . '</p>';
+		echo '<p class="liddie-admin-header__links"><a href="' . esc_url( 'https://docs.liddie.io' ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Documentation', 'liddie-for-woocommerce' ) . '</a>';
+		echo '<a href="' . esc_url( admin_url( 'admin.php?page=wc-status&tab=logs&source=' . rawurlencode( 'liddie-for-woocommerce' ) ) ) . '">' . esc_html__( 'Logs', 'liddie-for-woocommerce' ) . '</a></p></div>';
+		if ( 'production' === $environment ) {
+			echo '<span class="liddie-badge liddie-badge--live">' . esc_html__( 'Production', 'liddie-for-woocommerce' ) . '</span>';
+		} else {
+			echo '<span class="liddie-badge liddie-badge--test">' . esc_html__( 'Sandbox', 'liddie-for-woocommerce' ) . '</span>';
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * Validates and saves the posted form. Nothing is saved when any value is invalid.
+	 *
+	 * @param array<array-key, mixed>  $post      Raw POST data (slashed, as WooCommerce passes it).
+	 * @param \Closure(string): string $field_key Maps a setting key to its form field name.
+	 */
+	public static function save( array $post, \Closure $field_key ): bool {
+		$value = static function ( string $key ) use ( $post, $field_key ): string {
+			$raw = $post[ $field_key( $key ) ] ?? '';
+			return is_string( $raw ) ? (string) wp_unslash( $raw ) : '';
+		};
+
+		$errors = array();
+
+		$lifetime = trim( $value( 'expires_in' ) );
+		$expires  = '';
+		if ( '' !== $lifetime ) {
+			if ( 1 !== preg_match( '/^\d{1,4}$/D', $lifetime ) || (int) $lifetime < 1 || (int) $lifetime > self::MAX_LIFETIME_MINUTES ) {
+				$errors[] = __( 'The payment lifetime must be between 1 and 2880 minutes, or empty for the Liddie default.', 'liddie-for-woocommerce' );
+			} else {
+				$expires = (string) ( (int) $lifetime * 60 );
+			}
+		}
+
+		$raw_currencies = $post[ $field_key( 'currencies' ) ] ?? array();
+		$currencies     = array();
+		foreach ( is_array( $raw_currencies ) ? $raw_currencies : array() as $ticker ) {
+			$ticker = is_string( $ticker ) ? strtoupper( sanitize_text_field( wp_unslash( $ticker ) ) ) : '';
+			if ( Currencies::is_ticker( $ticker ) && ! in_array( $ticker, $currencies, true ) ) {
+				$currencies[] = $ticker;
+			}
+		}
+
+		$prefix = trim( $value( 'order_prefix' ) );
+		if ( 1 !== preg_match( '/^[A-Za-z0-9_-]{0,16}$/D', $prefix ) ) {
+			$errors[] = __( 'The order reference prefix may contain letters, digits, dashes and underscores, at most 16.', 'liddie-for-woocommerce' );
+		}
+
+		$store  = CoreFactory::settings();
+		$result = SettingsValidator::validate(
+			array(
+				SettingsValidator::FIELD_ENABLED        => '' !== $value( 'enabled' ) ? '1' : '',
+				SettingsValidator::FIELD_ENVIRONMENT    => $value( 'environment' ),
+				SettingsValidator::FIELD_API_KEY        => $value( 'api_key' ),
+				SettingsValidator::FIELD_WEBHOOK_SECRET => $value( 'webhook_secret' ),
+				SettingsValidator::FIELD_PAY_CURRENCY   => 1 === count( $currencies ) ? $currencies[0] : '',
+				SettingsValidator::FIELD_EXPIRES_IN     => $expires,
+			),
+			self::current_settings_for_validation( $store )
+		);
+		foreach ( array_keys( $result->errors ) as $field ) {
+			$errors[] = self::error_for( $field, $value( 'environment' ), $value( 'api_key' ) );
+		}
+
+		if ( array() !== $errors || null === $result->settings ) {
+			foreach ( $errors as $error ) {
+				\WC_Admin_Settings::add_error( $error );
+			}
+			return false;
+		}
+
+		$store->save( $result->settings );
+		GatewayOptions::update(
+			array(
+				'title'        => sanitize_text_field( $value( 'title' ) ),
+				'description'  => wp_kses_post( $value( 'description' ) ),
+				'currencies'   => $currencies,
+				'expires_in'   => $expires,
+				'order_prefix' => $prefix,
+				'debug'        => '' !== $value( 'debug' ) ? 'yes' : 'no',
+			)
+		);
+		return true;
+	}
+
+	/**
+	 * Secret input: empty, with the masked stored value as placeholder. Submitting it empty
+	 * keeps the stored value; the stored value never reaches the page.
+	 *
+	 * @param string               $field_name Form field name.
+	 * @param string               $key        Setting key (api_key or webhook_secret).
+	 * @param array<string, mixed> $data       Field definition.
+	 */
+	public static function secret_field_html( string $field_name, string $key, array $data ): string {
+		$credentials = GatewayOptions::credentials();
+		$stored      = 'api_key' === $key ? $credentials['api_key'] : $credentials['webhook_secret'];
+		$mask        = SecretMask::mask( $stored );
+		$placeholder = '' === $mask
+			? ( 'api_key' === $key ? 'lid_test_...' : __( '64 hexadecimal characters', 'liddie-for-woocommerce' ) )
+			: $mask;
+		$title       = is_string( $data['title'] ?? null ) ? $data['title'] : '';
+		$description = is_string( $data['description'] ?? null ) ? $data['description'] : '';
+
+		$state = '' === $stored
+			? '<span class="liddie-secret-state liddie-secret-state--missing">' . esc_html__( 'Not set', 'liddie-for-woocommerce' ) . '</span>'
+			: '<span class="liddie-secret-state liddie-secret-state--stored">' . esc_html__( 'Stored', 'liddie-for-woocommerce' ) . '</span>';
+
+		return '<tr valign="top"><th scope="row" class="titledesc"><label for="' . esc_attr( $field_name ) . '">' . esc_html( $title ) . '</label></th>'
+			. '<td class="forminp"><fieldset><legend class="screen-reader-text"><span>' . esc_html( $title ) . '</span></legend>'
+			. '<div class="liddie-secret"><input class="input-text regular-input liddie-secret__input" type="password" name="' . esc_attr( $field_name ) . '" id="' . esc_attr( $field_name ) . '" value="" placeholder="' . esc_attr( $placeholder ) . '" autocomplete="new-password" spellcheck="false" />' . $state . '</div>'
+			. '<p class="description">' . esc_html( $description ) . ( '' === $stored ? '' : ' ' . esc_html__( 'Leave empty to keep the stored value.', 'liddie-for-woocommerce' ) ) . '</p>'
+			. '</fieldset></td></tr>';
+	}
+
+	/**
+	 * Read-only webhook URL with a copy button.
+	 *
+	 * @param string               $field_name Form field name.
+	 * @param array<string, mixed> $data       Field definition.
+	 * @param string               $url        Webhook URL.
+	 */
+	public static function webhook_url_html( string $field_name, array $data, string $url ): string {
+		$title       = is_string( $data['title'] ?? null ) ? $data['title'] : '';
+		$description = is_string( $data['description'] ?? null ) ? $data['description'] : '';
+		return '<tr valign="top"><th scope="row" class="titledesc"><label for="' . esc_attr( $field_name ) . '">' . esc_html( $title ) . '</label></th>'
+			. '<td class="forminp"><div class="liddie-copy"><input class="input-text regular-input liddie-copy__input" type="text" id="' . esc_attr( $field_name ) . '" value="' . esc_attr( $url ) . '" readonly="readonly" />'
+			. '<button type="button" class="button liddie-copy__button" data-liddie-copy="#' . esc_attr( $field_name ) . '">' . esc_html__( 'Copy', 'liddie-for-woocommerce' ) . '</button></div>'
+			. '<p class="description">' . esc_html( $description ) . '</p></td></tr>';
+	}
+
+	/**
+	 * Test connection button and result area.
+	 *
+	 * @param string               $field_name Form field name.
+	 * @param array<string, mixed> $data       Field definition.
+	 */
+	public static function connection_html( string $field_name, array $data ): string {
+		$title = is_string( $data['title'] ?? null ) ? $data['title'] : '';
+		return '<tr valign="top"><th scope="row" class="titledesc">' . esc_html( $title ) . '</th>'
+			. '<td class="forminp"><button type="button" class="button button-secondary liddie-test-connection" id="' . esc_attr( $field_name ) . '">' . esc_html__( 'Test connection', 'liddie-for-woocommerce' ) . '</button>'
+			. '<div class="liddie-connection-result" role="status" aria-live="polite" hidden></div>'
+			. '<p class="description">' . esc_html__( 'Uses the environment and key in this form (or the stored key when the field is empty). Nothing is saved.', 'liddie-for-woocommerce' ) . '</p></td></tr>';
+	}
+
+	/**
+	 * Translated error for a field the core's validator refused.
+	 *
+	 * @param string $field       Validator field name.
+	 * @param string $environment Posted environment.
+	 * @param string $api_key     Posted API key.
+	 */
+	private static function error_for( string $field, string $environment, string $api_key ): string {
+		$env = Environment::tryFrom( $environment ) ?? Environment::Sandbox;
+		switch ( $field ) {
+			case SettingsValidator::FIELD_ENVIRONMENT:
+				return __( 'Choose sandbox or production.', 'liddie-for-woocommerce' );
+			case SettingsValidator::FIELD_API_KEY:
+				try {
+					ApiFactory::assertKeyShape( $env, trim( $api_key ) );
+				} catch ( ApiFailure $e ) {
+					return Messages::for_connection( ConnectionTester::statusFor( $e->kind ), $env );
+				}
+				return __( 'The API key is not valid.', 'liddie-for-woocommerce' );
+			case SettingsValidator::FIELD_WEBHOOK_SECRET:
+				return __( 'The webhook signing secret is the 64-character hexadecimal value shown once in the Liddie dashboard (Webhooks).', 'liddie-for-woocommerce' );
+			case SettingsValidator::FIELD_ENABLED:
+				return __( 'Enter the API key and the webhook signing secret before enabling the payment method.', 'liddie-for-woocommerce' );
+			case SettingsValidator::FIELD_EXPIRES_IN:
+				return __( 'The payment lifetime must be between 1 and 2880 minutes, or empty for the Liddie default.', 'liddie-for-woocommerce' );
+			default:
+				return __( 'A setting is not valid. Check the values and save again.', 'liddie-for-woocommerce' );
+		}
+	}
+
+	/**
+	 * The stored settings for the validator, even while the gateway is not enabled. Null on
+	 * the first save, so the validator generates the store id.
+	 *
+	 * @param OptionSettingsStore $store Settings store.
+	 */
+	private static function current_settings_for_validation( OptionSettingsStore $store ): ?\LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Settings {
+		return $store->load();
+	}
+}

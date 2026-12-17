@@ -1,0 +1,128 @@
+<?php
+/**
+ * A fake Liddie API behind the SDK transport port.
+ *
+ * @package LiddieForWooCommerce
+ */
+
+declare(strict_types=1);
+
+namespace Liddie\WooCommerce\Tests\Integration;
+
+use LiddieWooCommerce\Vendor\Liddie\Http\Transport;
+use LiddieWooCommerce\Vendor\Liddie\Http\TransportException;
+
+/**
+ * Keeps payments in memory and answers like Liddie, or lies on purpose: each test can
+ * override the next answer for a route (an edge challenge page, a dead network, a payment
+ * read that disagrees with the webhook).
+ */
+final class RoutedTransport implements Transport {
+
+	/** @var array<string, array<string, mixed>> Payments by id. */
+	public array $payments = array();
+
+	/** @var list<array{method: string, path: string, body: ?string}> */
+	public array $requests = array();
+
+	/** @var array<string, \Closure(string, ?string): (array{0: int, 1: string})> Overrides by "METHOD /path". */
+	public array $overrides = array();
+
+	/** @var array<string, string> Minimum order in USD per ticker. */
+	public array $minimums = array(
+		'LTC'        => '5',
+		'USDT_TRC20' => '10',
+	);
+
+	public function send( string $method, string $url, #[\SensitiveParameter] array $headers, ?string $body, float $timeout_seconds ): array {
+		$path             = (string) parse_url( $url, PHP_URL_PATH );
+		$this->requests[] = array( 'method' => $method, 'path' => $path, 'body' => $body );
+		$route            = $method . ' ' . $path;
+		if ( isset( $this->overrides[ $route ] ) ) {
+			return ( $this->overrides[ $route ] )( $path, $body );
+		}
+		if ( 'POST' === $method && '/api/v1/payments' === $path ) {
+			return $this->create( (string) $body );
+		}
+		if ( 'GET' === $method && 1 === preg_match( '#^/api/v1/payments/([0-9a-f]{24})$#', $path, $m ) ) {
+			return isset( $this->payments[ $m[1] ] )
+				? self::json( 200, $this->payments[ $m[1] ] )
+				: self::json( 404, array( 'ok' => false, 'error' => array( 'code' => 'PAYMENT_NOT_FOUND', 'message' => 'Payment not found' ) ) );
+		}
+		if ( 'GET' === $method && str_starts_with( $path, '/api/v1/payments' ) ) {
+			return self::json( 200, array( 'ok' => true, 'data' => array(), 'pagination' => array( 'total' => 0, 'page' => 1, 'limit' => 1, 'hasMore' => false ) ) );
+		}
+		if ( 'GET' === $method && 1 === preg_match( '#^/api/v1/min-orders/([A-Z0-9_]+)$#', $path, $m ) ) {
+			return self::json( 200, array( 'ok' => true, 'data' => array( 'currency' => $m[1], 'minAmountUsd' => (float) ( $this->minimums[ $m[1] ] ?? '1' ) ) ) );
+		}
+		if ( 'GET' === $method && '/api/v1/min-orders' === $path ) {
+			$rows = array();
+			foreach ( $this->minimums as $ticker => $usd ) {
+				$rows[] = array( 'currency' => $ticker, 'minAmountUsd' => (float) $usd );
+			}
+			return self::json( 200, array( 'ok' => true, 'data' => $rows ) );
+		}
+		throw new \LogicException( 'The fake Liddie API has no route for ' . $route );
+	}
+
+	/**
+	 * Creates a payment from the request, like Liddie, and returns it.
+	 *
+	 * @return array{0: int, 1: string}
+	 */
+	private function create( string $raw ): array {
+		$body = json_decode( $raw, true );
+		if ( ! is_array( $body ) ) {
+			return self::json( 400, array( 'ok' => false, 'error' => array( 'code' => 'VALIDATION_ERROR', 'message' => 'Invalid body' ) ) );
+		}
+		$id                    = '6a' . bin2hex( random_bytes( 11 ) );
+		$payment               = array(
+			'_id'             => $id,
+			'status'          => 'PENDING',
+			'currency'        => $body['currency'] ?? 'LTC',
+			'amount'          => 0.5,
+			'amountExact'     => '0.5',
+			'amountPaid'      => 0,
+			'fiatAmount'      => (float) $body['amount'],
+			'fiatCurrency'    => $body['fiatCurrency'] ?? 'USD',
+			'merchantOrderId' => $body['merchantOrderId'] ?? null,
+			'invoiceUrl'      => '/invoice/' . $id,
+			'expiresAt'       => gmdate( 'Y-m-d\TH:i:s\Z', time() + 3600 ),
+			'metadata'        => $body['metadata'] ?? array(),
+		);
+		$this->payments[ $id ] = $payment;
+		// The creation answer names the id paymentId (reads use _id).
+		return self::json( 201, array( 'paymentId' => $id ) + $payment );
+	}
+
+	/**
+	 * Marks a stored payment as settled on Liddie's side.
+	 *
+	 * @param array<string, mixed> $override Fields to change, for lying read-backs.
+	 */
+	public function settle( string $payment_id, string $status = 'FINISHED', array $override = array() ): void {
+		$this->payments[ $payment_id ] = array_merge(
+			$this->payments[ $payment_id ],
+			array(
+				'status'          => $status,
+				'amountPaid'      => 0.5,
+				'amountPaidExact' => '0.5',
+			),
+			$override
+		);
+	}
+
+	/** @return array{0: int, 1: string} */
+	public static function json( int $status, array $body ): array {
+		return array( $status, (string) json_encode( $body, JSON_PRESERVE_ZERO_FRACTION ) );
+	}
+
+	/** @return array{0: int, 1: string} */
+	public static function edge_challenge(): array {
+		return array( 403, '<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>challenge</body></html>' );
+	}
+
+	public static function dead_network(): never {
+		throw new TransportException( 'Network error' );
+	}
+}

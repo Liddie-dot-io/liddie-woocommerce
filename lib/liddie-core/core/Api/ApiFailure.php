@@ -1,0 +1,25 @@
+<?php
+
+declare(strict_types=1);
+
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped, WordPress.WP.AlternativeFunctions -- Platform-neutral Liddie library: exception texts are never rendered as HTML, and the WordPress plugin injects a wp_safe_remote_request() transport, so the cURL fallback is unused.
+
+namespace LiddieWooCommerce\Vendor\Liddie\PluginCore\Api;
+
+/**
+ * A classified failure of a Liddie call. The message is safe for logs and for the
+ * merchant's admin screen: it never contains the key, the secret, a request body or a
+ * provider name. It is never shown to the payer.
+ */
+final class ApiFailure extends \RuntimeException
+{
+    public function __construct(
+        public readonly ApiFailureKind $kind,
+        string $message,
+        public readonly ?int $httpStatus = null,
+        public readonly ?string $errorCode = null,
+        ?\Throwable $previous = null,
+    ) {
+        parent::__construct($message, $httpStatus ?? 0, $previous);
+    }
+}

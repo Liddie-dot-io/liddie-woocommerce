@@ -1,0 +1,65 @@
+<?xml version="1.0"?>
+<ruleset name="Liddie for WooCommerce">
+	<description>WordPress Coding Standards for the Liddie WooCommerce plugin.</description>
+
+	<file>./liddie-for-woocommerce.php</file>
+	<file>./uninstall.php</file>
+	<file>./src</file>
+
+	<!-- The scoped Liddie core and SDK are generated (liddie/plugin-core bin/build-bundle.php) and follow PSR-12. -->
+	<exclude-pattern>/lib/*</exclude-pattern>
+	<exclude-pattern>/vendor/*</exclude-pattern>
+	<exclude-pattern>/tests/*</exclude-pattern>
+
+	<arg name="extensions" value="php"/>
+	<arg name="colors"/>
+	<arg value="sp"/>
+
+	<config name="minimum_wp_version" value="6.6"/>
+	<config name="testVersion" value="8.2-"/>
+
+	<rule ref="WordPress"/>
+	<rule ref="PHPCompatibilityWP"/>
+
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="liddie-for-woocommerce"/>
+			</property>
+		</properties>
+	</rule>
+
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="liddie_wc"/>
+				<element value="Liddie\WooCommerce"/>
+				<element value="LIDDIE_WC"/>
+			</property>
+		</properties>
+	</rule>
+
+	<!-- The shared Liddie core exposes camelCase readonly properties ($report->ordersChecked, $failure->minimumUsd); they are an external API. -->
+	<rule ref="WordPress.NamingConventions.ValidVariableName">
+		<exclude name="WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase"/>
+	</rule>
+
+	<!-- Docblocks carry precise generic types (list<string>, array{...}) checked by PHPStan at level max. -->
+	<rule ref="Squiz.Commenting.FunctionComment.IncorrectTypeHint">
+		<severity>0</severity>
+	</rule>
+
+	<rule ref="WordPress.WP.Capabilities">
+		<properties>
+			<property name="custom_capabilities" type="array">
+				<element value="manage_woocommerce"/>
+				<element value="edit_shop_orders"/>
+			</property>
+		</properties>
+	</rule>
+
+	<!-- PSR-4 class files (src/Gateway.php holds Liddie\WooCommerce\Gateway), as in WooCommerce's own src/. -->
+	<rule ref="WordPress.Files.FileName">
+		<exclude-pattern>/src/*</exclude-pattern>
+	</rule>
+</ruleset>

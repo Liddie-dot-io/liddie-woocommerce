@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Liddie banner</title>
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    width: 1544px; height: 500px; overflow: hidden;
+    font-family: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif;
+    background: #0b1220;
+    color: #fff;
+    position: relative;
+  }
+  .glow {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(900px 520px at 88% 30%, rgba(34, 98, 255, .38), rgba(34, 98, 255, 0) 70%),
+      radial-gradient(700px 400px at 5% 110%, rgba(34, 98, 255, .18), rgba(34, 98, 255, 0) 70%);
+  }
+  .grid {
+    position: absolute; inset: 0; opacity: .07;
+    background-image: linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+  .content { position: absolute; left: 96px; top: 104px; width: 760px; }
+  .logo { height: 70px; display: block; }
+  h1 { font-size: 54px; line-height: 1.12; font-weight: 650; margin: 44px 0 18px; letter-spacing: -.5px; }
+  p { font-size: 24px; line-height: 1.45; color: #b8c4dc; margin: 0; }
+  .coins { position: absolute; right: 120px; top: 92px; width: 520px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px; }
+  .coin {
+    width: 104px; height: 104px; border-radius: 28px;
+    background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .12);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .coin img { width: 56px; height: 56px; }
+  .coin:nth-child(even) { transform: translateY(22px); }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<div class="grid"></div>
+<div class="content">
+  <img class="logo" src="../../assets/images/liddie-logo-white.svg" alt="Liddie">
+  <h1>Crypto payments for WooCommerce</h1>
+  <p>Bitcoin, stablecoins and more. Every payment is verified with Liddie before the order is marked as paid.</p>
+</div>
+<div class="coins">
+  <div class="coin"><img src="../../assets/images/coins/btc.svg" alt=""></div>
+  <div class="coin"><img src="../../assets/images/coins/usdt.svg" alt=""></div>
+  <div class="coin"><img src="../../assets/images/coins/eth.svg" alt=""></div>
+  <div class="coin"><img src="../../assets/images/coins/usdc.svg" alt=""></div>
+  <div class="coin"><img src="../../assets/images/coins/ltc.svg" alt=""></div>
+  <div class="coin"><img src="../../assets/images/coins/sol.svg" alt=""></div>
+  <div class="coin"><img src="../../assets/images/coins/trx.svg" alt=""></div>
+  <div class="coin"><img src="../../assets/images/coins/bnb.svg" alt=""></div>
+</div>
+</body>
+</html>

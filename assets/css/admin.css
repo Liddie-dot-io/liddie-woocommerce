@@ -1,0 +1,148 @@
+/* Liddie settings screen and order box. Uses the WordPress admin palette. */
+
+.liddie-admin-header {
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	max-width: 960px;
+	margin: 16px 0 8px;
+	padding: 18px 20px;
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+}
+
+.liddie-admin-header__logo {
+	flex: 0 0 auto;
+	width: 132px;
+	height: auto;
+}
+
+.liddie-admin-header__text {
+	flex: 1 1 auto;
+	padding-left: 20px;
+	border-left: 1px solid #dcdcde;
+}
+
+.liddie-admin-header__text p {
+	margin: 0;
+	color: #50575e;
+	font-size: 13px;
+	line-height: 1.6;
+}
+
+.liddie-admin-header__links {
+	margin-top: 6px !important;
+}
+
+.liddie-admin-header__links a + a {
+	margin-left: 16px;
+}
+
+.liddie-badge {
+	flex: 0 0 auto;
+	padding: 3px 10px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.6;
+}
+
+.liddie-badge--test {
+	color: #8a4b00;
+	background: #fcf0dc;
+	border: 1px solid #f0c33c;
+}
+
+.liddie-badge--live {
+	color: #00602d;
+	background: #e7f6ec;
+	border: 1px solid #68de7c;
+}
+
+.liddie-secret,
+.liddie-copy {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 520px;
+}
+
+.liddie-secret__input,
+.liddie-copy__input {
+	flex: 1 1 auto;
+	font-family: Consolas, Monaco, monospace;
+}
+
+.liddie-copy__input[readonly] {
+	background: #f6f7f7;
+}
+
+.liddie-secret-state {
+	flex: 0 0 auto;
+	padding: 2px 8px;
+	border-radius: 3px;
+	font-size: 12px;
+}
+
+.liddie-secret-state--stored {
+	color: #00602d;
+	background: #e7f6ec;
+}
+
+.liddie-secret-state--missing {
+	color: #50575e;
+	background: #f0f0f1;
+}
+
+.liddie-connection-result {
+	max-width: 520px;
+	margin-top: 10px;
+	padding: 10px 12px;
+	border-left: 4px solid #72aee6;
+	background: #fff;
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+.liddie-connection-result p {
+	margin: 0;
+}
+
+.liddie-connection-result p + p {
+	margin-top: 6px;
+	color: #50575e;
+}
+
+.liddie-connection-result.is-ok {
+	border-left-color: #00a32a;
+}
+
+.liddie-connection-result.is-error {
+	border-left-color: #d63638;
+}
+
+/* Order screen box. */
+
+.liddie-order-panel__list {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 6px 12px;
+	margin: 0;
+}
+
+.liddie-order-panel__list dt {
+	color: #50575e;
+}
+
+.liddie-order-panel__list dd {
+	margin: 0;
+	word-break: break-all;
+	font-weight: 500;
+}
+
+.liddie-order-panel__review {
+	margin: 0 0 10px;
+	padding: 8px 10px;
+	border-left: 4px solid #dba617;
+	background: #fcf9e8;
+}

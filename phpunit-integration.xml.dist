@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Integration tests: run INSIDE the plugin-lab WordPress container, against the real
+  WordPress, WooCommerce and database, with the Liddie HTTP transport replaced by a fake.
+  docker exec -u www-data liddie-plugin-lab-woocommerce-1 sh -c
+    'cd wp-content/plugins/liddie-for-woocommerce && php vendor/bin/phpunit -c phpunit-integration.xml.dist \-\-do-not-cache-result'
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests/Integration/bootstrap.php"
+         colors="true"
+         failOnRisky="true"
+         beStrictAboutOutputDuringTests="true"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="integration">
+            <directory>tests/Integration</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

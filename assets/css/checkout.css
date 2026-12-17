@@ -1,0 +1,142 @@
+/* Liddie option at checkout (classic and blocks). Inherits the theme's fonts and colors. */
+
+.liddie-checkout {
+	display: grid;
+	gap: 12px;
+}
+
+.liddie-checkout p {
+	margin: 0;
+}
+
+.liddie-checkout__description p {
+	margin: 0;
+}
+
+.liddie-currencies {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+}
+
+.liddie-currencies__legend {
+	grid-column: 1 / -1;
+	margin-bottom: 4px;
+	padding: 0;
+	font-weight: 600;
+	font-size: 0.95em;
+}
+
+.liddie-currency {
+	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+	margin: 0 !important;
+	padding: 10px 12px;
+	border: 1px solid rgba(0, 0, 0, 0.16);
+	border-radius: 6px;
+	background: transparent;
+	cursor: pointer;
+	line-height: 1.3;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.liddie-currency:hover {
+	border-color: rgba(0, 0, 0, 0.4);
+}
+
+.liddie-currency input[type="radio"] {
+	position: absolute;
+	opacity: 0;
+	width: 1px;
+	height: 1px;
+	margin: 0;
+}
+
+.liddie-currency:has(input:checked) {
+	border-color: currentColor;
+	box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.liddie-currency:has(input:focus-visible) {
+	outline: 2px solid currentColor;
+	outline-offset: 2px;
+}
+
+.liddie-currency.is-disabled {
+	cursor: not-allowed;
+	opacity: 0.55;
+}
+
+.liddie-currency__icon {
+	flex: 0 0 auto;
+	width: 24px;
+	height: 24px;
+	margin: 0 !important;
+	border-radius: 50%;
+}
+
+.liddie-currency__text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.liddie-currency__name {
+	font-weight: 600;
+}
+
+.liddie-currency__network {
+	font-size: 0.85em;
+	opacity: 0.75;
+}
+
+.liddie-currency__minimum {
+	flex-basis: 100%;
+	font-size: 0.8em;
+}
+
+.liddie-single {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.liddie-single .liddie-currency__icon {
+	width: 20px;
+	height: 20px;
+}
+
+.liddie-checkout__notice {
+	padding: 10px 12px;
+	border-left: 3px solid #b32d2e;
+	background: rgba(179, 45, 46, 0.06);
+}
+
+.liddie-checkout__note {
+	font-size: 0.875em;
+	opacity: 0.8;
+}
+
+.liddie-gateway-icon {
+	max-height: 20px;
+	width: auto;
+	vertical-align: middle;
+}
+
+.liddie-blocks-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.liddie-blocks-label__logo {
+	width: 20px;
+	height: auto;
+}

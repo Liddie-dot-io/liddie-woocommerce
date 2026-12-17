@@ -1,0 +1,72 @@
+<?php
+
+declare(strict_types=1);
+
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped, WordPress.WP.AlternativeFunctions -- Platform-neutral Liddie library: exception texts are never rendered as HTML, and the WordPress plugin injects a wp_safe_remote_request() transport, so the cURL fallback is unused.
+
+namespace LiddieWooCommerce\Vendor\Liddie\PluginCore\Service;
+
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFailure;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\LiddieApi;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\OrderState;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Settings;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\Logger;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\OrderStore;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\SettingsStore;
+
+/**
+ * The payer came back from the hosted checkout. The query string of the return URL is
+ * never trusted: the adapter checks that the visitor owns the order (order key or a
+ * signed token), then this handler reads the payments back and applies them exactly
+ * like the webhook would.
+ */
+final class ReturnHandler
+{
+    /**
+     * @param \Closure(Settings): LiddieApi $apiFor
+     */
+    public function __construct(
+        private readonly SettingsStore $settings,
+        private readonly OrderStore $orders,
+        private readonly \Closure $apiFor,
+        private readonly OrderSynchronizer $synchronizer,
+        private readonly Logger $logger,
+    ) {
+    }
+
+    public function handle(string $orderId): CustomerStatus
+    {
+        $order = $this->orders->find($orderId);
+        if ($order === null) {
+            return CustomerStatus::Unknown;
+        }
+        if ($order->state === OrderState::Paid) {
+            return CustomerStatus::Paid;
+        }
+        if ($order->paymentIds === [] || !$order->state->canBecomePaid()) {
+            return CustomerStatus::Unknown;
+        }
+        $settings = $this->settings->load();
+        if ($settings === null || $settings->apiKey() === '') {
+            return CustomerStatus::Processing;
+        }
+
+        try {
+            $results = $this->synchronizer->sync(($this->apiFor)($settings), $order, $settings);
+        } catch (ApiFailure $e) {
+            // The payer is told it is still being confirmed; the webhook and the reconcile will settle it.
+            $this->logger->log('warning', 'Return page: could not read the payment back: ' . $e->getMessage(), ['orderId' => $orderId, 'kind' => $e->kind->value]);
+
+            return CustomerStatus::Processing;
+        }
+
+        $reloaded = $this->orders->find($orderId);
+        if ($reloaded !== null && $reloaded->state === OrderState::Paid) {
+            return CustomerStatus::Paid;
+        }
+        $latest = $results[0] ?? null;
+
+        return $latest === null ? CustomerStatus::Processing : CustomerStatus::fromOutcome($latest->decision->outcome);
+    }
+}

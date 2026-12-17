@@ -1,0 +1,35 @@
+<?php
+/**
+ * Uninstall: removes the plugin's settings, tables, cached minimums and schedule.
+ * Order data (notes, Liddie payment ids on orders) stays: it is the merchant's record.
+ *
+ * @package LiddieForWooCommerce
+ */
+
+declare(strict_types=1);
+
+defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
+
+require_once __DIR__ . '/src/Settings/GatewayOptions.php';
+require_once __DIR__ . '/src/Store/Db.php';
+require_once __DIR__ . '/src/Store/Schema.php';
+
+\Liddie\WooCommerce\Settings\GatewayOptions::delete_all();
+\Liddie\WooCommerce\Store\Schema::drop();
+
+if ( function_exists( 'as_unschedule_all_actions' ) ) {
+	as_unschedule_all_actions( 'liddie_wc_reconcile', array(), 'liddie-for-woocommerce' );
+}
+
+// One-time cleanup of the plugin's own cached minimums and notices.
+$liddie_wc_db = \Liddie\WooCommerce\Store\Db::wpdb();
+\Liddie\WooCommerce\Store\Db::affected(
+	$liddie_wc_db->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-time cleanup at uninstall.
+		(string) $liddie_wc_db->prepare(
+			'DELETE FROM %i WHERE option_name LIKE %s OR option_name LIKE %s',
+			$liddie_wc_db->options,
+			$liddie_wc_db->esc_like( '_transient_liddie_wc_' ) . '%',
+			$liddie_wc_db->esc_like( '_transient_timeout_liddie_wc_' ) . '%'
+		)
+	)
+);
