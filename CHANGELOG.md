@@ -6,6 +6,36 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
+### Changed
+
+- Bundled core 0.3.0. Coin names ("USDT (Tron)", "BTC (Bitcoin)"), the method title and
+  description, the method name in admin ("Liddie"), the coin selector ("Choose a coin"), the
+  minimum line ("Minimum 23.00 EUR"), "Unavailable", the status words and the payer messages come
+  from the core term table shared by every Liddie store plugin. A store that kept the 0.2.0
+  default description shows the new one. A unit test fails on any local variant.
+- The checkout reads minimums through the core's `PublishedMinimums` prefetch (one public read
+  of `GET /api/v1/min-orders`, cached in transients, refreshed by the scheduled check), so a coin
+  below its minimum is disabled before the click with its "Minimum" line. A list that cannot be
+  read, is malformed or absurd disables nothing.
+- Coin icons come from the core bundle (`lib/liddie-core/assets/coins`); the LTC icon uses the
+  official Litecoin blue. The plugin's own copies were removed.
+- The return page headings use the status words (Expired, Cancelled, Awaiting payment,
+  Partially paid, Confirming, Under review), and the awaiting-payment page reloads like the
+  confirming one, at most 40 times.
+
+### Fixed
+
+- The order panel showed the order total on the "Invoiced" line, hiding the amount mismatch on
+  orders held for review. It now shows the fiat amount Liddie invoiced (from the payment
+  read-back), lists the order total separately and marks a difference.
+- After a refused settings save the fields showed the stored values; they now keep what the
+  merchant typed (never the API key or the signing secret) next to the error.
+- Block themes: the Order Confirmation heading read "Order received" for an expired or cancelled
+  payment; it now names the payment state.
+- The settings header no longer squeezes its text into a narrow column on small screens.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added

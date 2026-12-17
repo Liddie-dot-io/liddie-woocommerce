@@ -4,7 +4,7 @@ Tags: crypto, payments, bitcoin, usdt, stablecoin
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 0.2.0
+Stable tag: 0.3.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,15 +12,15 @@ Accept Bitcoin, stablecoins and other cryptocurrencies in WooCommerce. Every pay
 
 == Description ==
 
-Liddie Crypto Payments for WooCommerce adds Liddie as a payment method to your store. The payer picks a cryptocurrency at checkout, pays on the Liddie payment page, and returns to your store. The order is marked as paid only after Liddie confirms the payment.
+Liddie Crypto Payments for WooCommerce adds Liddie as a payment method to your store. The payer picks a coin at checkout, pays on the Liddie payment page, and returns to your store. The order is marked as paid only after Liddie confirms the payment.
 
 **Features**
 
 * Works with the classic checkout and with the Cart and Checkout blocks.
 * Compatible with WooCommerce High-Performance Order Storage (HPOS).
-* Choose which cryptocurrencies you accept: Bitcoin, Litecoin, Ether, USDT and USDC on several networks, and more.
-* Cryptocurrencies whose minimum is above the order total are shown as unavailable at checkout, with the minimum, so the payer is never sent to a payment that cannot start.
-* A clear message to the payer when a total is below the minimum for the selected cryptocurrency, instead of a generic error.
+* Choose which coins you accept: BTC, LTC, ETH, USDT and USDC on several networks, and more.
+* Coins whose minimum is above the order total are disabled at checkout before the payer clicks, with the minimum ("Minimum 23.00 EUR"), so the payer is never sent to a payment that cannot start.
+* A clear message to the payer when a total is below the minimum for the selected coin, instead of a generic error.
 * Sandbox mode for testing with test keys before you go live.
 * A scheduled check (Action Scheduler) that confirms payments whose notification was lost.
 * Order screen panel with the Liddie payment, its status and the amounts.
@@ -46,8 +46,8 @@ A payment that does not match (another amount, another currency, another order) 
 This plugin connects to the Liddie API to create and read payments. It is required for the payment method to work.
 
 * Which service: Liddie (https://liddie.io). Production requests go to https://api.liddie.io, sandbox requests to https://sandbox.liddie.io. The payer is redirected to the Liddie payment page on https://dash.liddie.io (production) or https://sandbox.liddie.io (sandbox).
-* When: when a payer places an order with Liddie, when the payer returns to the order page, when Liddie sends a webhook, during the scheduled payment check (every 10 minutes while an order awaits payment), at checkout to read the published minimum order per cryptocurrency, and when the merchant clicks "Test connection".
-* What is sent: the order total and currency, the chosen cryptocurrency, the order number, the order id, the platform name and a random store id (so a payment is bound to its order), and the URLs of your store to return the payer to. No payer name, address, email or phone number is sent. The API key is sent in the Authorization header.
+* When: when a payer places an order with Liddie, when the payer returns to the order page, when Liddie sends a webhook, during the scheduled payment check (every 10 minutes while an order awaits payment), at checkout to read the published minimum order of every coin (one request, without the API key), and when the merchant clicks "Test connection".
+* What is sent: the order total and currency, the chosen coin, the order number, the order id, the platform name and a random store id (so a payment is bound to its order), and the URLs of your store to return the payer to. No payer name, address, email or phone number is sent. The API key is sent in the Authorization header.
 * Terms of service: https://liddie.io/legal/terms and API terms: https://liddie.io/legal/api-terms
 * Privacy policy: https://liddie.io/legal/privacy
 
@@ -59,7 +59,7 @@ This plugin connects to the Liddie API to create and read payments. It is requir
 4. Choose the environment (Sandbox to test, Production to accept real payments).
 5. Paste your Liddie API key (lid_test_ for sandbox, lid_live_ for production) and the webhook signing secret.
 6. Copy the webhook URL shown on the settings page into the Liddie dashboard (Webhooks).
-7. Choose the cryptocurrencies you accept and click "Test connection", then save.
+7. Choose the coins you accept and click "Test connection", then save.
 
 == Frequently Asked Questions ==
 
@@ -81,7 +81,7 @@ Refund it in the Liddie dashboard (the order panel links to the payment). A cryp
 
 = Why does the checkout say the amount is below the minimum? =
 
-Each cryptocurrency has a minimum order, because network fees make very small payments uneconomic. The checkout shows each minimum in the store currency, and cryptocurrencies whose minimum is above the order total are shown as unavailable. In a EUR store a minimum may at first be shown as "Below the minimum" without a figure, until Liddie has stated the EUR minimum once. If the payer still chooses one, the checkout explains that the total is below the minimum and asks for another cryptocurrency or more items.
+Each coin has a minimum order, because network fees make very small payments uneconomic. The checkout shows each minimum in the store currency ("Minimum 23.00 EUR") and disables a coin whose minimum is above the order total. In a EUR store a coin may at first be marked "Unavailable" without a figure, until Liddie has stated the EUR minimum once. If the payer still reaches a refusal, the checkout explains that the total is below the minimum and asks for another coin or more items.
 
 = The checkout says the payment method is not available. =
 
@@ -95,9 +95,9 @@ The request was challenged by the network protection in front of Liddie, not ref
 
 No. The API key and the webhook signing secret are stored in a separate option that is not autoloaded, are never printed into the settings page (only a masked hint), and are never written to the log.
 
-= Which cryptocurrencies are supported? =
+= Which coins are supported? =
 
-Bitcoin, Litecoin, Ether (Ethereum and Base), USDT and USDC on several networks (for example Tron, Polygon, BNB Smart Chain, Solana and Ethereum), and the other currencies enabled on your Liddie account.
+BTC, LTC, ETH (Ethereum and Base), USDT and USDC on several networks (for example Tron, Polygon, BNB Smart Chain, Solana and Ethereum), and the other currencies enabled on your Liddie account.
 
 = Where are the logs? =
 
@@ -106,10 +106,19 @@ WooCommerce > Status > Logs, source `liddie-for-woocommerce`. Turn on "Debug log
 == Screenshots ==
 
 1. Settings page: environment, API key, webhook signing secret, webhook URL and connection test.
-2. Checkout: the cryptocurrency picker. Cryptocurrencies whose minimum is above the order total are shown as unavailable, with the minimum.
+2. Checkout: the coin picker. Coins whose minimum is above the order total are disabled, with the minimum.
 3. Order screen: the Liddie payment panel with its status and amounts.
 
 == Changelog ==
+
+= 0.3.0 =
+* One wording with every Liddie store plugin: coin names such as "USDT (Tron)", "Choose a coin", "Minimum 23.00 EUR" and the status words come from the shared term table.
+* Coins below their minimum are disabled before the click, from the published minimum list.
+* Official Litecoin colour for the LTC icon.
+* The order panel shows the amount Liddie invoiced next to the order total and marks a difference.
+* A refused settings save keeps what you typed, next to the error.
+* Block themes: the order-received heading names the payment state (Expired, Cancelled, ...).
+* The settings header wraps cleanly on narrow screens.
 
 = 0.2.0 =
 * Minimums are shown and explained in the store currency (EUR or USD), with the figure Liddie states; the checkout says so when no cryptocurrency can take the order.
@@ -124,6 +133,9 @@ WooCommerce > Status > Logs, source `liddie-for-woocommerce`. Turn on "Debug log
 * First release: classic and block checkout, HPOS, cryptocurrency picker with minimums, verified webhooks, return page and scheduled payment check, order panel, connection test.
 
 == Upgrade Notice ==
+
+= 0.3.0 =
+Shared Liddie wording, coins below their minimum disabled before the click, and the invoiced amount on the order panel. Recommended for every store.
 
 = 0.2.0 =
 Minimums in the store currency, no second fulfilment of a paid order, and automatic cancellation of unfunded payments. Recommended for every store.

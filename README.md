@@ -50,20 +50,25 @@ shows a notice.
   same read-back, so a lost webhook never strands a payment.
 - **Idempotent creation.** The idempotency key is derived from the store id, the order, the
   attempt, the total and the currency, so a double submit never creates a second payment.
-- **Minimums.** Each cryptocurrency has a minimum order. The picker shows it in the store
-  currency and disables a cryptocurrency whose minimum is certainly above the order total:
+- **Minimums.** Each coin has a minimum order. The checkout reads the published list once
+  (`GET /api/v1/min-orders`, no API key, through the core's `PublishedMinimums`, cached in
+  WordPress transients and refreshed by the scheduled check) and disables a coin whose minimum
+  is certainly above the order total before the payer clicks, with the line "Minimum 23.00 EUR":
   - in a USD store the published minimum is exact;
   - in a EUR store the plugin uses the EUR minimum Liddie stated in an earlier refusal, or an
     estimate from the EUR/USD rate that refusal implied (with a 2% margin). Before Liddie has
-    stated one, a cryptocurrency is disabled only when the total is certainly below the minimum
-    at any plausible rate, and a total that may be below shows "Below the minimum" without
-    disabling it.
+    stated one, a coin is disabled only when the total is certainly below the minimum at any
+    plausible rate, and is then marked "Unavailable" without a figure (never a USD amount).
 
-  If Liddie still refuses a payment for the amount (`AMOUNT_BELOW_MINIMUM`, or a bare HTTP 400
-  that the published minimum corroborates), the payer sees "This amount is below the minimum
-  for the selected payment method (minimum 4.60 EUR)..." with the figure Liddie stated, and the
-  merchant gets an order note naming the cryptocurrency and the minimum. When no
-  cryptocurrency can take the order, the checkout says so and names the lowest minimum.
+  A list that cannot be read, is malformed or is absurd disables nothing. If Liddie still
+  refuses a payment for the amount (`AMOUNT_BELOW_MINIMUM`, or a bare HTTP 400 that the
+  published minimum corroborates), the payer sees "This amount is below the minimum for the
+  selected payment method (minimum 4.60 EUR)..." with the figure Liddie stated, and the
+  merchant gets an order note naming the coin and the minimum. When no coin can take the order,
+  the checkout says so with the lowest minimum.
+- **One wording.** Coin names ("USDT (Tron)"), the method title, the coin selector, the minimum
+  line, the status words and the payer messages come from the core term table shared by every
+  Liddie store plugin; coin icons ship in the core bundle (`lib/liddie-core/assets/coins`).
 
 ## Refunds
 
