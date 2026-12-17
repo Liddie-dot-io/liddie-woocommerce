@@ -169,17 +169,23 @@ final class ReturnPage {
 	}
 
 	/**
-	 * The status for an owned order, reading Liddie at most every few seconds while unpaid.
+	 * The status for an owned order, reading Liddie at most every few seconds while unpaid;
+	 * a visit inside that window repeats the last answer.
 	 *
 	 * @param \WC_Order $order Order whose key was verified.
 	 */
 	public static function status_for( \WC_Order $order ): CustomerStatus {
 		$throttle_key = 'liddie_wc_return_' . $order->get_id();
-		if ( ! $order->is_paid() && false !== get_transient( $throttle_key ) ) {
-			return CustomerStatus::Processing;
+		$last         = $order->is_paid() ? false : get_transient( $throttle_key );
+		if ( false !== $last ) {
+			// A reload within seconds repeats the last answer (an expired payment stays
+			// "Expired"); a read still in flight or an unreadable value stays cautious.
+			return is_string( $last ) ? ( CustomerStatus::tryFrom( $last ) ?? CustomerStatus::Processing ) : CustomerStatus::Processing;
 		}
-		set_transient( $throttle_key, '1', self::THROTTLE_SECONDS );
-		return CoreFactory::core()->returnHandler()->handle( (string) $order->get_id() );
+		set_transient( $throttle_key, 'pending', self::THROTTLE_SECONDS );
+		$status = CoreFactory::core()->returnHandler()->handle( (string) $order->get_id() );
+		set_transient( $throttle_key, $status->value, self::THROTTLE_SECONDS );
+		return $status;
 	}
 
 	/**

@@ -235,10 +235,28 @@ final class OrderFlowTest extends IntegrationCase {
 		self::assertSame( CustomerStatus::AwaitingPayment, ReturnPage::status_for( self::fresh( $order ) ), 'core 0.2.0 tells an unpaid open payment apart' );
 
 		$this->api->settle( $payment );
-		self::assertSame( CustomerStatus::Processing, ReturnPage::status_for( self::fresh( $order ) ), 'throttled: no second read within seconds' );
+		self::assertSame( CustomerStatus::AwaitingPayment, ReturnPage::status_for( self::fresh( $order ) ), 'throttled: no second read within seconds, the last answer is repeated' );
 		delete_transient( 'liddie_wc_return_' . $order->get_id() );
 		self::assertSame( CustomerStatus::Paid, ReturnPage::status_for( self::fresh( $order ) ) );
 		self::assertTrue( self::fresh( $order )->is_paid() );
+	}
+
+	public function test_a_reload_within_the_throttle_keeps_naming_an_expired_payment(): void {
+		$order   = $this->order();
+		$payment = $this->payment_for( $order );
+		$this->api->settle( $payment, 'EXPIRED' );
+		delete_transient( 'liddie_wc_return_' . $order->get_id() );
+
+		self::assertSame( CustomerStatus::Expired, ReturnPage::status_for( self::fresh( $order ) ) );
+		self::assertSame( CustomerStatus::Expired, ReturnPage::status_for( self::fresh( $order ) ), 'a second visit within seconds must not read as "Confirming"' );
+	}
+
+	public function test_a_throttled_visit_with_an_unreadable_answer_stays_cautious(): void {
+		$order = $this->order();
+		set_transient( 'liddie_wc_return_' . $order->get_id(), 'not-a-status', 10 );
+
+		self::assertSame( CustomerStatus::Processing, ReturnPage::status_for( self::fresh( $order ) ) );
+		delete_transient( 'liddie_wc_return_' . $order->get_id() );
 	}
 
 	public function test_the_reconcile_pays_an_order_whose_webhook_was_lost(): void {
