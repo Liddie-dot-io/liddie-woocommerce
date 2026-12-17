@@ -30,6 +30,9 @@ defined( 'ABSPATH' ) || exit;
  *   `INSERT IGNORE` keyed by the order id, and only the request whose insert changed a row
  *   runs WooCommerce's payment_complete() (status, stock, emails). Replayed or concurrent
  *   deliveries lose the insert and change nothing.
+ * - Once payment_complete() went through, the order carries META_PAID_BY (and WooCommerce's
+ *   own paid date). An order with either is paid for good: a stalled-claim takeover, a lost
+ *   claim table (reinstall) or a merchant moving it back to on-hold never fulfils it again.
  */
 final class OrderRepository implements OrderStore {
 
@@ -41,6 +44,12 @@ final class OrderRepository implements OrderStore {
 	public const META_AMOUNT       = '_liddie_amount';
 	public const META_AMOUNT_PAID  = '_liddie_amount_paid';
 	public const META_CURRENCY     = '_liddie_currency';
+	/**
+	 * The payment whose payment_complete() went through. Written on the order itself, so it
+	 * survives an uninstall (which drops the paid-orders table) and a merchant moving the paid
+	 * order back to on-hold, pending or failed: such an order is never fulfilled again.
+	 */
+	public const META_PAID_BY = '_liddie_paid_by';
 
 	/** WooCommerce statuses from which a Liddie payment may move the order to paid. */
 	public const PAYABLE_STATUSES = array( 'pending', 'failed', 'on-hold' );
@@ -94,8 +103,7 @@ final class OrderRepository implements OrderStore {
 		if ( null === $order ) {
 			return null;
 		}
-		$claim   = $this->claim_row( $order->get_id() );
-		$paid_by = null === $claim || self::claim_stalled( $order->get_status(), $claim['paid_at'], time() ) ? null : $claim['payment_id'];
+		$paid_by = $this->paid_by( $order );
 		return new Order(
 			(string) $order->get_id(),
 			self::reference_for( $order ),
@@ -105,6 +113,47 @@ final class OrderRepository implements OrderStore {
 			$this->payment_ids( $order ),
 			$paid_by
 		);
+	}
+
+	/**
+	 * The payment that paid the order: the durable marker, else the claim (unless the claim is
+	 * a transition that died half-way and the order never completed).
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	private function paid_by( \WC_Order $order ): ?string {
+		$marker = self::completed_payment( $order );
+		if ( null !== $marker ) {
+			return $marker;
+		}
+		$claim = $this->claim_row( $order->get_id() );
+		if ( null === $claim ) {
+			return null;
+		}
+		if ( self::claim_stalled( $order->get_status(), $claim['paid_at'], time() ) && ! self::was_completed( $order ) ) {
+			return null;
+		}
+		return $claim['payment_id'];
+	}
+
+	/**
+	 * The payment id of the durable paid marker, or null.
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	public static function completed_payment( \WC_Order $order ): ?string {
+		$value = self::meta_string( $order, self::META_PAID_BY );
+		return 1 === preg_match( '/^[0-9a-fA-F]{24}$/D', $value ) ? $value : null;
+	}
+
+	/**
+	 * Whether the order was ever completed as paid (the plugin's marker or WooCommerce's paid
+	 * date, which payment_complete() sets). Such an order is never fulfilled again.
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	public static function was_completed( \WC_Order $order ): bool {
+		return null !== self::completed_payment( $order ) || null !== $order->get_date_paid();
 	}
 
 	/**
@@ -158,6 +207,10 @@ final class OrderRepository implements OrderStore {
 		if ( null === $order || ! in_array( $order->get_status(), self::PAYABLE_STATUSES, true ) ) {
 			return false;
 		}
+		if ( self::was_completed( $order ) ) {
+			// Paid once already (the merchant moved it back, or the claim table was lost).
+			return false;
+		}
 		// The compare-and-set: one statement, decided by the primary key of the plugin's table.
 		$wpdb     = Db::wpdb();
 		$inserted = Db::affected(
@@ -178,6 +231,7 @@ final class OrderRepository implements OrderStore {
 			$completed = $order->payment_complete( $payment_id );
 		} catch ( \Throwable $e ) {
 			if ( $this->is_now_paid( $order->get_id() ) ) {
+				$this->mark_completed( $order->get_id(), $payment_id );
 				return true; // The status change was saved; only a listener after it failed.
 			}
 			$this->release_claim( $order->get_id() );
@@ -190,7 +244,22 @@ final class OrderRepository implements OrderStore {
 		}
 		// payment_complete() also answers false when a 'woocommerce_payment_complete' listener
 		// threw AFTER the paid status was saved: the order is paid, so the claim stays.
+		$this->mark_completed( $order->get_id(), $payment_id );
 		return true;
+	}
+
+	/**
+	 * Writes the durable paid marker on the order (read fresh: payment_complete() saved it).
+	 *
+	 * @param int    $order_id   Order id.
+	 * @param string $payment_id The payment that paid it.
+	 */
+	private function mark_completed( int $order_id, string $payment_id ): void {
+		$fresh = wc_get_order( $order_id );
+		if ( $fresh instanceof \WC_Order && null === self::completed_payment( $fresh ) ) {
+			$fresh->update_meta_data( self::META_PAID_BY, $payment_id );
+			$fresh->save_meta_data();
+		}
 	}
 
 	/**
@@ -443,7 +512,9 @@ final class OrderRepository implements OrderStore {
 	 * @param int $order_id Order id.
 	 */
 	public function paid_claim( int $order_id ): ?string {
-		return $this->claim_row( $order_id )['payment_id'] ?? null;
+		$order  = wc_get_order( $order_id );
+		$marker = $order instanceof \WC_Order ? self::completed_payment( $order ) : null;
+		return $marker ?? $this->claim_row( $order_id )['payment_id'] ?? null;
 	}
 
 	/**

@@ -172,6 +172,72 @@ final class RegressionTest extends IntegrationCase {
 		self::assertSame( 1, self::paid_transitions( self::fresh( $order ) ) );
 	}
 
+	/**
+	 * Audit finding WOO-01: a paid order the merchant moved back to on-hold (or pending or
+	 * failed) must never be fulfilled a second time once the claim is older than the stall
+	 * window, by a webhook, the return page or the reconcile.
+	 *
+	 * @return iterable<string, array{string, string}>
+	 */
+	public static function held_paid_orders(): iterable {
+		foreach ( array( 'on-hold', 'pending', 'failed' ) as $status ) {
+			foreach ( array( 'webhook', 'return', 'reconcile' ) as $path ) {
+				yield $status . ' via ' . $path => array( $status, $path );
+			}
+		}
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'held_paid_orders' )]
+	public function test_a_paid_order_moved_back_by_the_merchant_is_never_fulfilled_twice( string $status, string $path ): void {
+		$order   = $this->order();
+		$payment = $this->payment_for( $order );
+		$this->api->settle( $payment );
+		self::assertSame( 200, $this->deliver( self::finished( $payment ) )->get_status() );
+		self::assertSame( 1, self::paid_transitions( self::fresh( $order ) ) );
+
+		self::fresh( $order )->update_status( $status, 'Merchant holds the paid order.' );
+		self::age_claim( $order );
+		$this->trigger( $path, $order, $payment );
+
+		$fresh = self::fresh( $order );
+		self::assertSame( $status, $fresh->get_status(), 'the merchant status is kept' );
+		self::assertSame( 1, self::paid_transitions( $fresh ), 'payment_complete() ran once' );
+		self::assertSame( $payment, ( new OrderRepository() )->paid_claim( $order->get_id() ) );
+	}
+
+	public function test_a_reinstall_that_dropped_the_claim_table_never_fulfils_a_paid_order_again(): void {
+		$order   = $this->order();
+		$payment = $this->payment_for( $order );
+		$this->api->settle( $payment );
+		$this->deliver( self::finished( $payment ) );
+		self::fresh( $order )->update_status( 'on-hold', 'Merchant holds the paid order.' );
+		$wpdb = Db::wpdb();
+		$wpdb->delete( Schema::paid_orders_table(), array( 'order_id' => $order->get_id() ) ); // What uninstall + reinstall does.
+
+		$this->deliver( self::finished( $payment ), time() - 1 );
+		Scheduler::run();
+
+		$fresh = self::fresh( $order );
+		self::assertSame( 'on-hold', $fresh->get_status() );
+		self::assertSame( 1, self::paid_transitions( $fresh ) );
+		self::assertSame( $payment, ( new OrderRepository() )->paid_claim( $order->get_id() ), 'the paid marker on the order survives the table' );
+	}
+
+	/** Makes the order's claim older than the stall window. */
+	private static function age_claim( \WC_Order $order ): void {
+		$wpdb = Db::wpdb();
+		$wpdb->query( (string) $wpdb->prepare( 'UPDATE %i SET paid_at = %s WHERE order_id = %d', Schema::paid_orders_table(), gmdate( 'Y-m-d H:i:s', time() - OrderRepository::CLAIM_STALL_SECONDS - 60 ), $order->get_id() ) );
+	}
+
+	/** Reads the payment back through one entry point. */
+	private function trigger( string $path, \WC_Order $order, string $payment ): void {
+		match ( $path ) {
+			'webhook' => $this->deliver( self::finished( $payment ), time() - 2 ),
+			'return' => \Liddie\WooCommerce\CoreFactory::core()->returnHandler()->handle( (string) $order->get_id() ),
+			default => Scheduler::run(),
+		};
+	}
+
 	public function test_a_signed_not_underpaid_bit_never_covers_a_large_shortfall(): void {
 		$order   = $this->order();
 		$payment = $this->payment_for( $order );
