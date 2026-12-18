@@ -13,6 +13,7 @@ use Liddie\WooCommerce\Admin\AdminNotices;
 use Liddie\WooCommerce\Admin\ConnectionTestAjax;
 use Liddie\WooCommerce\Admin\OrderPanel;
 use Liddie\WooCommerce\Checkout\BlocksSupport;
+use Liddie\WooCommerce\Checkout\PayAgainGuard;
 use Liddie\WooCommerce\Checkout\ReturnPage;
 use Liddie\WooCommerce\Cli\Command;
 use Liddie\WooCommerce\Reconcile\Scheduler;
@@ -51,6 +52,7 @@ final class Plugin {
 		// WooCommerce's held-stock job must not cancel an order whose Liddie payment can still settle.
 		add_filter( 'woocommerce_cancel_unpaid_order', array( OrderRepository::class, 'keep_open_liddie_order' ), 10, 2 );
 		OrderCancellation::register();
+		PayAgainGuard::register();
 
 		WebhookController::register();
 		ReturnPage::register();

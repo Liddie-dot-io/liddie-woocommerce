@@ -6,7 +6,44 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ## [Unreleased]
 
+### Fixed
+
+- **Money risk:** a Liddie payment that ended (expired, cancelled or failed) after part of the
+  amount arrived was treated as a clean expiry: the order stayed pending and the payer was
+  offered "Pay for this order" for the full total, so they could pay twice. The core
+  (liddie-plugin-core ad54105) now holds it as Underpaid (on-hold, "Needs review", note
+  `Terms::NOTE_UNDERPAID_ENDED`), or for review when the ended payment claims the whole amount;
+  a stale "0" or a missing amount after a partial deposit counts as unknown, never as nothing.
+  In the plugin:
+  - `ProcessedEventsTable::has()` (the new core port method) reads the table and throws when it
+    cannot (never "not recorded"). The core's received marker
+    (`liddie:<order>:received:<payment>`) is also kept on the order (`_liddie_received`), so the
+    90-day prune of old rows and an uninstall never make such a payment look clean again;
+  - WooCommerce's own "Pay" buttons (My account > Orders, the order-pay endpoint, the invoice
+    email, the order-received page) are driven by `needs_payment()`: a new filter
+    (`Checkout\PayAgainGuard`) answers "no" from stored state for an order whose payment
+    ended with money, before the reconcile has held it, and when the markers cannot be read;
+  - the order-received page shows "Underpaid", the core sentence ("Your payment was received
+    but it is less than the order total. The store will contact you.") and the Received
+    figure, with no payment link and no Remaining, even on a throttled repeat or a later
+    clean read;
+  - the checkout re-attempt answers the core's refusal (`ORDER_NOT_PAYABLE` after money was
+    received) with the same sentence and an order note, and the core's already-settled
+    answer with the order page; no new payment is created;
+  - the order panel reads "Underpaid (Expired)" with Requested / Received / Remaining
+    (Received "?" when the last read lost an amount an earlier read showed);
+  - WooCommerce's held-stock job no longer cancels such an order, and the reconcile reads an
+    order it already cancelled once more, so it is flagged for review (a cancelled order is
+    only flagged, never moved).
+- The return page no longer fails when the payment could not be applied (a store error): the
+  payer reads that the payment is being checked; the webhook and the reconcile retry.
+
 ### Changed
+
+- The underpaid order note speaks in the order panel words (core `Terms::NOTE_UNDERPAID`):
+  "Liddie payment ... status: Underpaid. Requested: ... Received: ... Remaining: ... The order
+  was not fulfilled: review it, then refund the payer or ask for the remaining amount." instead
+  of "settled underpaid (received x of y)".
 
 - One wording and layout across the four Liddie plugins (core 1d5d13f term table):
   - the sandbox notice "Test mode: no real money is moved." comes first in the payment method,
@@ -26,7 +63,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
   Received: ... Remaining: ... The payer can still send the remaining amount." instead of
   "x of y received so far. Waiting for the rest.". Remaining is exact; a read-back without
   usable figures prints "?" instead of a made-up remainder.
-- Core bundle rebuilt from liddie-plugin-core f6cc9f8.
+- Core bundle rebuilt from liddie-plugin-core ad54105.
 
 ### Fixed
 

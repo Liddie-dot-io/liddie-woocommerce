@@ -18,6 +18,7 @@ use Liddie\WooCommerce\Settings\GatewayOptions;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Order;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\OrderState;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\OrderStore;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ReadBackDecision;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -53,6 +54,12 @@ final class OrderRepository implements OrderStore {
 	 * order back to on-hold, pending or failed: such an order is never fulfilled again.
 	 */
 	public const META_PAID_BY = '_liddie_paid_by';
+	/**
+	 * Payments of the order that a read once showed with money received (repeated rows): the
+	 * order's copy of the core's durable received marker (ProcessedEventsTable), which survives
+	 * the prune of old rows and an uninstall.
+	 */
+	public const META_RECEIVED = '_liddie_received';
 
 	/** WooCommerce statuses from which a Liddie payment may move the order to paid. */
 	public const PAYABLE_STATUSES = array( 'pending', 'failed', 'on-hold' );
@@ -317,7 +324,8 @@ final class OrderRepository implements OrderStore {
 			return true; // No payment was ever started: nothing can settle.
 		}
 		if ( in_array( self::meta_string( $order, self::META_STATUS ), self::CLOSED_STATUSES, true ) ) {
-			return true;
+			// A payment that ended after part of the amount arrived is held, never closed.
+			return ! self::ended_with_money_or_unknown( $order );
 		}
 		$created = $order->get_date_created();
 		return null !== $created && $created->getTimestamp() < time() - self::CANCEL_UNPAID_AFTER_DAYS * DAY_IN_SECONDS;
@@ -429,7 +437,118 @@ final class OrderRepository implements OrderStore {
 		if ( 'cancelled' !== $order->get_status() ) {
 			return true;
 		}
-		return ! self::needs_review( $order ) && ! in_array( self::meta_string( $order, self::META_STATUS ), self::CLOSED_STATUSES, true );
+		if ( self::needs_review( $order ) ) {
+			return false;
+		}
+		// A cancelled order whose payment ended after money arrived is read once more, so the
+		// core raises the review flag (orders WooCommerce cancelled before this check existed).
+		return ! in_array( self::meta_string( $order, self::META_STATUS ), self::CLOSED_STATUSES, true ) || self::ended_with_money_or_unknown( $order );
+	}
+
+	/**
+	 * Whether a payment of this unpaid order ended (expired, cancelled or failed) after money
+	 * was received, from STORED state only (no Liddie read): the last read of the latest
+	 * payment through the core's ReadBackDecision::endedWithMoney(), with the durable received
+	 * marker standing in for a stale "0" or a missing amount; or an earlier payment of the
+	 * order that ever showed money. Such an order must never be offered a new payment for the
+	 * full total (WooCommerce's "Pay" buttons, the order-pay endpoint, the return page).
+	 *
+	 * @param \WC_Order $order Order.
+	 * @throws \RuntimeException When the received markers cannot be read.
+	 */
+	public static function ended_with_money( \WC_Order $order ): bool {
+		if ( self::was_completed( $order ) ) {
+			return false;
+		}
+		$ids = ( new self() )->payment_ids( $order );
+		if ( array() === $ids ) {
+			return false;
+		}
+		$latest      = (string) array_pop( $ids );
+		$received    = self::received_payments( $order );
+		$events      = new ProcessedEventsTable();
+		$snapshot    = array(
+			'status'          => self::meta_string( $order, self::META_STATUS ),
+			'amountExact'     => self::meta_string( $order, self::META_AMOUNT ),
+			'amountPaidExact' => self::meta_string( $order, self::META_AMOUNT_PAID ),
+			'currency'        => self::meta_string( $order, self::META_CURRENCY ),
+		);
+		$latest_seen = in_array( $latest, $received, true ) || $events->has( ProcessedEventsTable::received_key_for( $order->get_id(), $latest ) );
+		if ( null !== ReadBackDecision::endedWithMoney( $snapshot, $latest_seen ) ) {
+			return true;
+		}
+		// An earlier payment of this unpaid order received money: a new full-total payment
+		// would let the payer pay twice, whatever the latest payment says.
+		if ( array() !== array_intersect( $ids, $received ) ) {
+			return true;
+		}
+		return $events->any( array_map( static fn ( string $id ): string => ProcessedEventsTable::received_key_for( $order->get_id(), $id ), $ids ) );
+	}
+
+	/**
+	 * The answer of ended_with_money(), true when the markers cannot be read (fail closed: an order
+	 * whose answer is unknown is neither offered a new payment nor closed).
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	public static function ended_with_money_or_unknown( \WC_Order $order ): bool {
+		try {
+			return self::ended_with_money( $order );
+		} catch ( \Throwable $e ) {
+			\Liddie\WooCommerce\CoreFactory::logger()->log(
+				'error',
+				'Could not read whether a Liddie payment of the order received money; treating it as received',
+				array(
+					'orderId'   => (string) $order->get_id(),
+					'exception' => $e::class,
+				)
+			);
+			return true;
+		}
+	}
+
+	/**
+	 * Payments of the order a read once showed with money received (the order's copy of the marker).
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return list<string>
+	 */
+	public static function received_payments( \WC_Order $order ): array {
+		$ids  = array();
+		$rows = $order->get_meta( self::META_RECEIVED, false );
+		foreach ( is_array( $rows ) ? $rows : array() as $meta ) {
+			$value = $meta instanceof \WC_Meta_Data ? $meta->value : null;
+			if ( is_string( $value ) && 1 === preg_match( '/^[0-9a-fA-F]{24}$/D', $value ) && ! in_array( $value, $ids, true ) ) {
+				$ids[] = $value;
+			}
+		}
+		return $ids;
+	}
+
+	/**
+	 * Writes the order's copy of the received marker (idempotent).
+	 *
+	 * @param int    $order_id   Order id.
+	 * @param string $payment_id Payment id.
+	 */
+	public static function remember_received( int $order_id, string $payment_id ): void {
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof \WC_Order || 1 !== preg_match( '/^[0-9a-fA-F]{24}$/D', $payment_id ) || in_array( $payment_id, self::received_payments( $order ), true ) ) {
+			return;
+		}
+		$order->add_meta_data( self::META_RECEIVED, $payment_id, false );
+		$order->save_meta_data();
+	}
+
+	/**
+	 * Whether the order carries the received marker of a payment.
+	 *
+	 * @param int    $order_id   Order id.
+	 * @param string $payment_id Payment id.
+	 */
+	public static function was_received( int $order_id, string $payment_id ): bool {
+		$order = wc_get_order( $order_id );
+		return $order instanceof \WC_Order && in_array( $payment_id, self::received_payments( $order ), true );
 	}
 
 	/**

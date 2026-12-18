@@ -41,6 +41,16 @@ shows a notice.
 - **Bound both ways.** The payment must carry this store's random id and the order id in its
   metadata, the order's reference, currency and total, and be one of the payments the order
   created. Anything else holds the order for review (on-hold) instead of fulfilling it.
+- **Money received is never asked for again.** A payment that expired, was cancelled or failed
+  after part of the amount arrived is held as Underpaid (on-hold, "Needs review", an order note
+  with Requested / Received / Remaining), never treated as a clean expiry. A read that later
+  shows "0" or no amount counts as unknown: the first read that showed money leaves a durable
+  marker (in the plugin's events table and on the order, `_liddie_received`). From then on
+  WooCommerce does not offer "Pay" / "Pay for this order" for the order (`needs_payment()` is
+  false, also before the scheduled check has held it and when the marker cannot be read), the
+  order-received page shows "Underpaid" with the Received figure and no payment link, a new
+  checkout attempt starts no payment, and the held-stock job never cancels the order. The
+  merchant refunds the payer or asks for the remaining amount, then marks the review as done.
 - **Exactly once.** The paid transition is a single `INSERT IGNORE` claim on the plugin's
   `liddie_wc_paid_orders` table, followed by `payment_complete()`; the claim is released if
   WooCommerce fails, so a retry can apply it. Webhook, return page and scheduled check can race
@@ -115,6 +125,7 @@ note.
 | Payment method missing at checkout | Gateway disabled, key or secret missing, or the store currency is not USD or EUR. Run Test connection. |
 | "This payment method is not available right now" at checkout | Often a display-currency conflict (the settings page shows a notice). Set the store currency to the Liddie display currency. |
 | Order stays on hold with "needs review" | The payment did not match the order (amount, currency, reference or store). Read the order notes, compare with the Liddie dashboard, then use the order action "Mark the Liddie review as done". |
+| Order on hold, panel status "Underpaid (Expired)" | The payment ended after part of the amount arrived. Contact the payer: refund the received amount from the Liddie dashboard or agree on the rest, then use "Mark the Liddie review as done". The payer is not offered a new payment for this order. |
 | Order stays pending after paying | The payment is still confirming on the network. The return page refreshes by itself; the scheduled check also runs every 10 minutes (`wp liddie reconcile` runs it now). |
 | Webhook answers 401 | Wrong signing secret, or the server clock is more than 5 minutes off. |
 

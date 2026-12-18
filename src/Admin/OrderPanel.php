@@ -73,6 +73,11 @@ final class OrderPanel {
 		$amount     = OrderRepository::meta_string( $order, OrderRepository::META_AMOUNT );
 		$received   = OrderRepository::meta_string( $order, OrderRepository::META_AMOUNT_PAID );
 		$currency   = OrderRepository::meta_string( $order, OrderRepository::META_CURRENCY );
+		$ended      = self::ended_with_money( $order );
+		if ( $ended && ( ! Decimal::isPlainDecimal( $received ) || ! Decimal::isPositive( $received ) ) ) {
+			// An earlier read showed money; this one lost it (stale "0" or missing): unknown.
+			$received = '?';
+		}
 
 		echo '<div class="liddie-order-panel">';
 		if ( OrderRepository::needs_review( $order ) ) {
@@ -83,7 +88,7 @@ final class OrderPanel {
 			return;
 		}
 		echo '<dl class="liddie-order-panel__list">';
-		self::row( __( 'Status', 'liddie-for-woocommerce' ), '' === $status ? __( 'Not read yet', 'liddie-for-woocommerce' ) : self::status_label( $status ) );
+		self::row( __( 'Status', 'liddie-for-woocommerce' ), self::status_text( $status, $ended ) );
 		if ( '' !== $currency ) {
 			self::row( __( 'Coin', 'liddie-for-woocommerce' ), Currencies::label( $currency ) );
 		}
@@ -107,7 +112,9 @@ final class OrderPanel {
 				self::row( Messages::received_label(), '0 ' . $currency );
 			}
 		}
-		if ( '' !== $received ) {
+		if ( '?' === $received ) {
+			self::row( Messages::received_label(), '?' );
+		} elseif ( '' !== $received ) {
 			$share = self::fiat_share( $received, $amount, $basis );
 			self::row( Messages::received_label(), $received . ' ' . $currency . ( null === $share ? '' : ' (' . self::about( $share, $unit ) . ')' ) );
 			$due = Decimal::subtract( $amount, $received );
@@ -125,6 +132,36 @@ final class OrderPanel {
 			self::row( __( 'Earlier payments', 'liddie-for-woocommerce' ), implode( ', ', array_slice( $ids, 0, -1 ) ) );
 		}
 		echo '</dl></div>';
+	}
+
+	/**
+	 * The Status row: the status word of the last read, or "Underpaid (Expired)" when the
+	 * payment ended after money arrived (the core holds such an order as Underpaid).
+	 *
+	 * @param string $status Last Liddie status read ('' when never read).
+	 * @param bool   $ended  Whether a payment of the order ended after money arrived.
+	 */
+	public static function status_text( string $status, bool $ended ): string {
+		$word = '' === $status ? __( 'Not read yet', 'liddie-for-woocommerce' ) : self::status_label( $status );
+		if ( ! $ended ) {
+			return $word;
+		}
+		return '' === $status ? Messages::status_label( CustomerStatus::Underpaid ) : Messages::status_label( CustomerStatus::Underpaid ) . ' (' . $word . ')';
+	}
+
+	/**
+	 * Whether a payment of the order ended after money arrived (false, logged, when the markers
+	 * cannot be read: the panel only shows; the money guards fail closed on their own).
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	private static function ended_with_money( \WC_Order $order ): bool {
+		try {
+			return OrderRepository::ended_with_money( $order );
+		} catch ( \Throwable $e ) {
+			CoreFactory::logger()->log( 'error', 'Order panel: could not read whether the payment received money', array( 'exception' => $e::class ) );
+			return false;
+		}
 	}
 
 	/**

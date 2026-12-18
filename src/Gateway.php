@@ -16,11 +16,13 @@ use Liddie\WooCommerce\Checkout\Minimums;
 use Liddie\WooCommerce\I18n\Messages;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Settings\SettingsForm;
+use Liddie\WooCommerce\Store\OrderRepository;
 use Liddie\WooCommerce\Store\RefusalRecord;
 use Liddie\WooCommerce\Webhook\WebhookController;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFailure;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Api\ApiFailureKind;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CheckoutUrls;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreationFailed;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreator;
 
@@ -137,6 +139,13 @@ final class Gateway extends \WC_Payment_Gateway {
 			$urls   = new CheckoutUrls( $this->get_return_url( $order ), $order->get_checkout_payment_url() );
 			$result = CoreFactory::core( $choice )->paymentCreator()->start( (string) $order->get_id(), $urls );
 		} catch ( PaymentCreationFailed $e ) {
+			if ( self::refused_after_money( $e, $order ) ) {
+				// The core refused a new attempt because an earlier one received money: the payer
+				// reads Underpaid, never "pay again", and the merchant reviews the order.
+				$order->add_order_note( __( 'The Liddie payment was not started: money was already received for this order, so the payer was not asked to pay the full total again. Review the order notes, then refund the payer or ask for the remaining amount.', 'liddie-for-woocommerce' ) );
+				wc_add_notice( Messages::for_status( CustomerStatus::Underpaid ), 'error' );
+				return array( 'result' => 'failure' );
+			}
 			Minimums::remember_refusal( $e, $choice, $order->get_currency(), Minimums::exact_total( $order->get_total( 'edit' ), $order->get_currency() ) );
 			RefusalRecord::record( $order, $e, $choice );
 			$order->add_order_note( self::failure_note( $e, $choice, $order->get_currency() ) );
@@ -164,6 +173,22 @@ final class Gateway extends \WC_Payment_Gateway {
 			'result'   => 'success',
 			'redirect' => $this->get_return_url( $order ),
 		);
+	}
+
+	/**
+	 * Whether the core refused a new attempt because money was already received for the order
+	 * (an ended attempt with money, read now or remembered): ORDER_NOT_PAYABLE on an order whose
+	 * stored state shows it, or whose markers cannot be read (fail closed).
+	 *
+	 * @param PaymentCreationFailed $failure The core's failure.
+	 * @param \WC_Order             $order   Order.
+	 */
+	private static function refused_after_money( PaymentCreationFailed $failure, \WC_Order $order ): bool {
+		if ( PaymentCreationFailed::ORDER_NOT_PAYABLE !== $failure->reason ) {
+			return false;
+		}
+		$fresh = wc_get_order( $order->get_id() );
+		return OrderRepository::ended_with_money_or_unknown( $fresh instanceof \WC_Order ? $fresh : $order );
 	}
 
 	/**

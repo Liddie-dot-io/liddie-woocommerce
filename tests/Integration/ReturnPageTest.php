@@ -21,7 +21,7 @@ final class ReturnPageTest extends IntegrationCase {
 	protected function tearDown(): void {
 		try {
 			// The page keeps per-request state; one request shows one order, so clear it.
-			foreach ( array( 'statuses', 'stages', 'pay_urls', 'remaining', 'reloading', 'refusals' ) as $property ) {
+			foreach ( array( 'statuses', 'stages', 'pay_urls', 'remaining', 'reloading', 'refusals', 'received' ) as $property ) {
 				( new \ReflectionProperty( ReturnPage::class, $property ) )->setValue( null, array() );
 			}
 			unset( $_POST[ CurrencyPicker::FIELD ] );

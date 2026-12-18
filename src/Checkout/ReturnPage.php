@@ -90,6 +90,13 @@ final class ReturnPage {
 	private static array $remaining = array();
 
 	/**
+	 * For an order whose payment ended after money arrived: the Received figure, by order id.
+	 *
+	 * @var array<int, list<array{0: string, 1: string}>>
+	 */
+	private static array $received = array();
+
+	/**
 	 * Registers the hooks.
 	 */
 	public static function register(): void {
@@ -119,6 +126,19 @@ final class ReturnPage {
 		$status = self::status_for( $order );
 		$fresh  = wc_get_order( $order_id );
 		$fresh  = $fresh instanceof \WC_Order ? $fresh : $order;
+		// A payment that ended after money arrived is never a clean end, whatever this read
+		// said (a throttled repeat, a later clean payment, a stale "0"): the payer reads
+		// Underpaid and is never offered a new payment for the full total. Null: the markers
+		// could not be read, so no payment link is offered either.
+		$ended = self::ended_with_money( $fresh );
+		if ( true === $ended && ! in_array( $status, array( CustomerStatus::Paid, CustomerStatus::UnderReview ), true ) ) {
+			$status = CustomerStatus::Underpaid;
+		}
+		if ( CustomerStatus::Underpaid === $status ) {
+			self::$statuses[ $order_id ] = $status;
+			self::$received[ $order_id ] = self::received_figure( $fresh );
+			return;
+		}
 		// The core tells "nothing received" and "part received" apart; this page words every
 		// open state through its stages, so they are kept as Processing with that stage.
 		$stage = match ( $status ) {
@@ -131,9 +151,11 @@ final class ReturnPage {
 		self::$statuses[ $order_id ] = $status;
 		if ( null !== $stage ) {
 			self::$stages[ $order_id ]    = $stage;
-			self::$pay_urls[ $order_id ]  = $fresh->get_checkout_payment_url();
 			self::$remaining[ $order_id ] = self::remaining_text( $fresh );
-		} elseif ( in_array( $status, array( CustomerStatus::Expired, CustomerStatus::Cancelled ), true ) && $fresh->needs_payment() ) {
+			if ( false === $ended ) {
+				self::$pay_urls[ $order_id ] = $fresh->get_checkout_payment_url();
+			}
+		} elseif ( false === $ended && in_array( $status, array( CustomerStatus::Expired, CustomerStatus::Cancelled ), true ) && $fresh->needs_payment() ) {
 			self::$pay_urls[ $order_id ] = $fresh->get_checkout_payment_url();
 		} elseif ( CustomerStatus::Unknown === $status && $fresh->needs_payment() ) {
 			// No payment exists because Liddie refused the total as below the minimum: say so
@@ -143,6 +165,45 @@ final class ReturnPage {
 				self::$refusals[ $order_id ] = $refusal;
 			}
 		}
+	}
+
+	/**
+	 * Whether a payment of the order ended after money arrived (stored state), or null when
+	 * that cannot be read.
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	private static function ended_with_money( \WC_Order $order ): ?bool {
+		try {
+			return OrderRepository::ended_with_money( $order );
+		} catch ( \Throwable $e ) {
+			CoreFactory::logger()->log(
+				'error',
+				'Return page: could not read whether the payment received money; no payment link is offered',
+				array(
+					'orderId'   => (string) $order->get_id(),
+					'exception' => $e::class,
+				)
+			);
+			return null;
+		}
+	}
+
+	/**
+	 * The Received figure of an order whose payment ended after money arrived, from the last
+	 * Liddie read ([] when that read lost the amount). Never a Remaining: the payment is closed,
+	 * so the payer must not send more to it.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return list<array{0: string, 1: string}>
+	 */
+	public static function received_figure( \WC_Order $order ): array {
+		$received = OrderRepository::meta_string( $order, OrderRepository::META_AMOUNT_PAID );
+		$unit     = OrderRepository::meta_string( $order, OrderRepository::META_CURRENCY );
+		if ( ! Decimal::isPlainDecimal( $received ) || ! Decimal::isPositive( $received ) || 1 !== preg_match( '/^[A-Z0-9_]{2,20}$/D', $unit ) ) {
+			return array();
+		}
+		return array( array( Messages::received_label(), Decimal::normalize( $received ) . ' ' . Terms::symbol( $unit ) ) );
 	}
 
 	/**
@@ -200,7 +261,21 @@ final class ReturnPage {
 			return is_string( $last ) ? ( CustomerStatus::tryFrom( $last ) ?? CustomerStatus::Processing ) : CustomerStatus::Processing;
 		}
 		set_transient( $throttle_key, 'pending', self::THROTTLE_SECONDS );
-		$status = CoreFactory::core()->returnHandler()->handle( (string) $order->get_id() );
+		try {
+			$status = CoreFactory::core()->returnHandler()->handle( (string) $order->get_id() );
+		} catch ( \Throwable $e ) {
+			// A store error (the events table, the order) must not break the page: the payer is
+			// told it is still being checked; the webhook and the reconcile apply it later.
+			CoreFactory::logger()->log(
+				'error',
+				'Return page: applying the payment read-back failed',
+				array(
+					'orderId'   => (string) $order->get_id(),
+					'exception' => $e::class,
+				)
+			);
+			return CustomerStatus::Processing;
+		}
 		set_transient( $throttle_key, $status->value, self::THROTTLE_SECONDS );
 		return $status;
 	}
@@ -225,6 +300,9 @@ final class ReturnPage {
 		$refusal = self::$refusals[ $order_id ] ?? null;
 		if ( CustomerStatus::Unknown === $status && null !== $refusal ) {
 			return self::render( $refusal, array(), wc_get_checkout_url(), __( 'Return to checkout', 'liddie-for-woocommerce' ) );
+		}
+		if ( CustomerStatus::Underpaid === $status ) {
+			return self::render( Messages::for_status( $status ), self::$received[ $order_id ] ?? array(), '', '' );
 		}
 		if ( CustomerStatus::Processing !== $status ) {
 			return self::render( Messages::for_status( $status ), array(), $pay_url, __( 'Pay for this order', 'liddie-for-woocommerce' ) );

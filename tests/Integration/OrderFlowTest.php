@@ -313,7 +313,15 @@ final class OrderFlowTest extends IntegrationCase {
 	public function test_a_reload_within_the_throttle_keeps_naming_an_expired_payment(): void {
 		$order   = $this->order();
 		$payment = $this->payment_for( $order );
-		$this->api->settle( $payment, 'EXPIRED' );
+		// Expired with nothing received: a clean end (an ended payment with money is Underpaid).
+		$this->api->settle(
+			$payment,
+			'EXPIRED',
+			array(
+				'amountPaid'      => 0,
+				'amountPaidExact' => '0',
+			)
+		);
 		delete_transient( 'liddie_wc_return_' . $order->get_id() );
 
 		self::assertSame( CustomerStatus::Expired, ReturnPage::status_for( self::fresh( $order ) ) );
