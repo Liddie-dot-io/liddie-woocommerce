@@ -26,7 +26,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
   Received: ... Remaining: ... The payer can still send the remaining amount." instead of
   "x of y received so far. Waiting for the rest.". Remaining is exact; a read-back without
   usable figures prints "?" instead of a made-up remainder.
-- Core bundle rebuilt from liddie-plugin-core 53ecafb.
+- Core bundle rebuilt from liddie-plugin-core f6cc9f8.
 
 ### Fixed
 
