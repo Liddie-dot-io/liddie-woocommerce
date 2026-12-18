@@ -21,7 +21,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
   - every below-minimum sentence closes with "Please choose another payment method ..." like
     the other refusals; the lifetime field takes its bounds from the core
     (`Settings\PaymentLifetime`).
-- Core bundle rebuilt from liddie-plugin-core 1d5d13f.
+- The partial-payment order note speaks in the order panel words (core
+  `Terms::NOTE_PARTIALLY_PAID`): "Liddie payment ... status: Partially paid. Requested: ...
+  Received: ... Remaining: ... The payer can still send the remaining amount." instead of
+  "x of y received so far. Waiting for the rest.". Remaining is exact; a read-back without
+  usable figures prints "?" instead of a made-up remainder.
+- Core bundle rebuilt from liddie-plugin-core 53ecafb.
 
 ### Fixed
 

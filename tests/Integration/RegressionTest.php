@@ -245,7 +245,10 @@ final class RegressionTest extends IntegrationCase {
 		( new \Liddie\WooCommerce\Store\ProcessedEventsTable() )->forget( 'liddie:' . $order->get_id() . ':partial:' . $payment . ':0.25' );
 		$handler->handle( (string) $order->get_id() );
 
-		self::assertSame( 1, substr_count( self::notes( $order ), 'is partially paid' ) );
+		self::assertSame( 1, substr_count( self::notes( $order ), ' status: Partially paid. Requested: ' ) );
+		// The note speaks in the order panel words (core Terms::NOTE_PARTIALLY_PAID), never "x of y received so far".
+		self::assertMatchesRegularExpression( '/ status: Partially paid\. Requested: [0-9.]+ [A-Z0-9_]+\. Received: 0\.25 [A-Z0-9_]+\. Remaining: [0-9.]+ [A-Z0-9_]+\. The payer can still send the remaining amount\./', self::notes( $order ) );
+		self::assertStringNotContainsString( 'received so far', self::notes( $order ) );
 		self::assertSame( 'pending', self::fresh( $order )->get_status(), 'the payer can still send the rest from the payment page' );
 	}
 
