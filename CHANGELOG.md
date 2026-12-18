@@ -25,6 +25,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ### Fixed
 
+- On a phone-width screen the settings page fits the screen: the description and the accepted
+  coins (400px on a desktop) take the column width, so the page is no longer 430px wide at
+  390px.
 - The "Payment lifetime (minutes)" field showed the stored value in seconds (a saved 60 read
   3600), so the next save refused it as over 2880 minutes. The form now shows whole minutes; a
   value saved in seconds by an earlier version shows, and is sent, as the nearest whole minute.

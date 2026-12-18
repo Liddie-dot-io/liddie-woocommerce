@@ -44,4 +44,12 @@ final class AdminStylesTest extends TestCase {
 		self::assertStringNotContainsString( 'break-all', $dd, 'break-all splits "17.50" into "17.5" and "0"' );
 		self::assertStringContainsString( 'overflow-wrap: anywhere', $dd, 'a payment id longer than the column still wraps' );
 	}
+	public function test_the_400px_fields_take_the_column_width_on_a_phone(): void {
+		$css = (string) file_get_contents( dirname( __DIR__, 2 ) . '/assets/css/admin.css' );
+		$at  = strpos( $css, '@media screen and (max-width: 782px)' );
+		self::assertNotFalse( $at );
+		$narrow = substr( $css, $at, (int) strpos( $css, "\n}\n", $at ) - $at );
+
+		self::assertStringContainsString( "#woocommerce_liddie_description,\n\t#woocommerce_liddie_currencies + .select2-container {\n\t\twidth: 100% !important;", $narrow, 'a 400px field made the settings page 430px wide at 390px' );
+	}
 }
