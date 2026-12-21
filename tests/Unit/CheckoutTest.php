@@ -143,7 +143,7 @@ final class CheckoutTest extends TestCase {
 		self::assertNull( CurrencyPicker::hint_text( self::hint_for( 'LTC', '22.00' ) ) );
 	}
 
-	public function test_a_eur_store_shows_no_usd_figure_and_disables_only_what_the_band_proves(): void {
+	public function test_a_eur_store_disables_only_what_the_band_proves_and_quotes_liddies_own_usd_figure(): void {
 		self::accept( 'LTC', 'BTC' );
 		self::publish_sandbox();
 
@@ -152,7 +152,28 @@ final class CheckoutTest extends TestCase {
 		self::assertNull( CurrencyPicker::hint_text( $btc ) );
 		$tiny = self::hint_for( 'BTC', '3.00' );
 		self::assertTrue( $tiny->isDisabled() );
-		self::assertSame( 'Unavailable', CurrencyPicker::hint_text( $tiny ), 'disabled without a figure in EUR: no USD amount' );
+		// Core 802131a: no EUR figure is known, so the disabled coin is quoted with the USD
+		// minimum Liddie published (MinimumHint::quote()), never a EUR figure converted at a guess.
+		self::assertSame( 'Minimum 25.00 USD', CurrencyPicker::hint_text( $tiny ) );
+		self::assertStringNotContainsString( 'EUR', (string) CurrencyPicker::hint_text( $tiny ) );
+	}
+
+	public function test_a_single_coin_below_its_minimum_in_a_eur_store_names_liddies_usd_figure(): void {
+		self::accept( 'BTC' );
+		self::publish_sandbox();
+		Wp::$cart_total = 3.0;
+
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '25.00', 'USD' ), CurrencyPicker::nothing_payable_message() );
+	}
+
+	public function test_several_coins_below_in_a_eur_store_never_compare_usd_quotes_as_the_lowest_figure(): void {
+		// Every coin is disabled by the band and quoted in USD only: the "lowest minimum" is
+		// compared on order-currency figures alone, so the sentence names none.
+		self::accept( 'LTC', 'BTC' );
+		self::publish_sandbox();
+		Wp::$cart_total = 1.0;
+
+		self::assertSame( CustomerMessages::BELOW_MINIMUM_ANY_COIN, CurrencyPicker::nothing_payable_message() );
 	}
 
 	public function test_one_learned_refusal_disables_btc_at_22_eur_with_its_eur_figure(): void {

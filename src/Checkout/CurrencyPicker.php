@@ -275,9 +275,11 @@ final class CurrencyPicker {
 	}
 
 	/**
-	 * The line under a coin: "Minimum 23.00 EUR" when the total is below or possibly below a
-	 * known figure, "Unavailable" when it is certainly below a minimum that is not known in the
-	 * order currency, otherwise nothing.
+	 * The line under a coin: the core's quote (MinimumHint::quote()) when the total is below or
+	 * possibly below a minimum: "Minimum 23.00 EUR" in the order currency when that figure is
+	 * known, else Liddie's own USD figure for a disabled coin ("Minimum 25.00 USD", never a
+	 * converted one); "Unavailable" when it is certainly below a minimum Liddie gave no figure
+	 * for; otherwise nothing.
 	 *
 	 * @param MinimumHint $hint Where the total stands.
 	 */
@@ -285,8 +287,9 @@ final class CurrencyPicker {
 		if ( ! in_array( $hint->status, array( MinimumCheck::BELOW, MinimumCheck::UNCERTAIN ), true ) ) {
 			return null;
 		}
-		if ( null !== $hint->amount ) {
-			return Messages::minimum_line( $hint->amount, $hint->currency );
+		$quote = Messages::quote_figure( $hint->quote() );
+		if ( null !== $quote ) {
+			return Messages::minimum_line( $quote[0], $quote[1] );
 		}
 		return $hint->isDisabled() ? Messages::coin_unavailable() : null;
 	}
@@ -294,13 +297,19 @@ final class CurrencyPicker {
 	/**
 	 * The notice when no accepted coin can take the total: names the lowest minimum when every
 	 * coin has a figure in the choices' currency (the payer's one below-minimum sentence). With
-	 * one accepted coin it is that coin's sentence ("for the selected payment method"); with
-	 * several, none can be selected, so it is the "to pay with crypto" sentence.
+	 * one accepted coin it is that coin's sentence ("for the selected payment method") with the
+	 * core's quote (MinimumHint::quote(): the order-currency figure, else Liddie's own USD one);
+	 * with several, none can be selected, so it is the "to pay with crypto" sentence, and the
+	 * lowest figure is compared in the order currency only (two quotes can be in different
+	 * currencies, so they are never compared).
 	 *
 	 * @param list<array{ticker: string, label: string, icon: string, currency: string, hint: MinimumHint}> $choices Choices.
 	 */
 	private static function all_below_text( array $choices ): string {
-		$ticker = 1 === count( $choices ) ? $choices[0]['ticker'] : null;
+		if ( 1 === count( $choices ) ) {
+			return Messages::below_minimum( $choices[0]['ticker'], true, Messages::quote_figure( $choices[0]['hint']->quote() ) );
+		}
+		$ticker = null;
 		$lowest = null;
 		foreach ( $choices as $choice ) {
 			$hint = $choice['hint'];

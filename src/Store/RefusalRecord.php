@@ -31,17 +31,18 @@ final class RefusalRecord {
 	 * Keeps a below-minimum refusal on the order, or removes an older one for any other
 	 * failure. Saves the order.
 	 *
-	 * @param \WC_Order             $order   Order.
-	 * @param PaymentCreationFailed $failure The core's failure.
-	 * @param string|null           $ticker  The coin the payment was requested in; null when the payer picks it on Liddie.
+	 * @param \WC_Order                                    $order   Order.
+	 * @param PaymentCreationFailed                        $failure The core's failure.
+	 * @param string|null                                  $ticker  The coin the payment was requested in; null when the payer picks it on Liddie.
+	 * @param array{amount: string, currency: string}|null $quote The core's quote for the refused coin (MinimumHint::quote()), if any.
 	 */
-	public static function record( \WC_Order $order, PaymentCreationFailed $failure, ?string $ticker ): void {
+	public static function record( \WC_Order $order, PaymentCreationFailed $failure, ?string $ticker, ?array $quote = null ): void {
 		if ( PaymentCreationFailed::BELOW_MINIMUM !== $failure->reason ) {
 			self::clear( $order );
 			return;
 		}
 		$order  = self::fresh( $order );
-		$figure = $failure->minimumCertain ? Messages::minimum_figure( $failure, $order->get_currency() ) : null;
+		$figure = Messages::refusal_figure( $failure, $order->get_currency(), $quote );
 		$order->update_meta_data(
 			self::META_REFUSAL,
 			array(
@@ -82,7 +83,8 @@ final class RefusalRecord {
 
 	/**
 	 * The refusal kept on the order, or null when there is none or it does not read back
-	 * cleanly. A figure is returned only in the order currency.
+	 * cleanly. A figure is returned only in the order currency, or in USD (Liddie's own figure,
+	 * the core's quote when no order-currency figure was known; never a converted one).
 	 *
 	 * @param \WC_Order $order Order.
 	 * @return array{ticker: string|null, certain: bool, figure: array{0: string, 1: string}|null}|null
@@ -100,7 +102,7 @@ final class RefusalRecord {
 		$amount   = isset( $raw['amount'] ) && is_string( $raw['amount'] ) ? $raw['amount'] : '';
 		$currency = isset( $raw['currency'] ) && is_string( $raw['currency'] ) ? $raw['currency'] : '';
 		$figure   = null;
-		if ( $certain && 1 === preg_match( '/^\d{1,9}(\.\d{1,6})?$/D', $amount ) && strtoupper( $order->get_currency() ) === $currency ) {
+		if ( $certain && 1 === preg_match( '/^\d{1,9}(\.\d{1,6})?$/D', $amount ) && in_array( $currency, array( strtoupper( $order->get_currency() ), 'USD' ), true ) ) {
 			$figure = array( $amount, $currency );
 		}
 		return array(

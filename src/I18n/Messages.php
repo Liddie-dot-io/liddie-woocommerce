@@ -296,13 +296,17 @@ final class Messages {
 	 * (CustomerMessages::forRefusal() in the order context), with the minimum in the order
 	 * currency for a certain below-minimum refusal when it is known.
 	 *
-	 * @param PaymentCreationFailed $failure        The core's failure.
-	 * @param string|null           $ticker         The coin the payment was requested in; null when
-	 *                                              the payer picks it on Liddie.
-	 * @param string|null           $order_currency ISO currency of the order; a minimum stated in
-	 *                                              another currency is not shown (never a USD figure in a EUR store).
+	 * @param PaymentCreationFailed                        $failure        The core's failure.
+	 * @param string|null                                  $ticker         The coin the payment was requested in; null when
+	 *                                                                     the payer picks it on Liddie.
+	 * @param string|null                                  $order_currency ISO currency of the order; a minimum the refusal
+	 *                                                                     stated in another currency is not shown.
+	 * @param array{amount: string, currency: string}|null $quote The core's quote for the refused coin
+	 *                                              (MinimumHint::quote()), used when the refusal stated no
+	 *                                              figure in the order currency: Liddie's own USD figure,
+	 *                                              never a converted one.
 	 */
-	public static function for_creation_failure( PaymentCreationFailed $failure, ?string $ticker, ?string $order_currency = null ): string {
+	public static function for_creation_failure( PaymentCreationFailed $failure, ?string $ticker, ?string $order_currency = null, ?array $quote = null ): string {
 		switch ( $failure->reason ) {
 			case PaymentCreationFailed::NOT_CONFIGURED:
 			case PaymentCreationFailed::CONFIGURATION:
@@ -315,10 +319,11 @@ final class Messages {
 			case PaymentCreationFailed::INVALID_AMOUNT:
 				return __( 'This order total cannot be paid with this payment method. Please choose another payment method.', 'liddie-for-woocommerce' );
 			case PaymentCreationFailed::BELOW_MINIMUM:
-				// The minimum Liddie stated in the order currency (coded refusal), else the USD
-				// list figure for a USD order; a code-less refusal of a total that is only possibly
-				// below (a EUR total inside the exchange-rate band) says "may be below", without a figure.
-				return self::below_minimum( $ticker, $failure->minimumCertain, $failure->minimumCertain ? self::minimum_figure( $failure, $order_currency ) : null );
+				// The minimum Liddie stated in the order currency (coded refusal), else the core's
+				// quote for the coin (Liddie's own USD figure in a EUR store); a code-less refusal of a
+				// total that is only possibly below (a EUR total inside the exchange-rate band) says
+				// "may be below", without a figure.
+				return self::below_minimum( $ticker, $failure->minimumCertain, self::refusal_figure( $failure, $order_currency, $quote ) );
 			case PaymentCreationFailed::ORDER_CHANGED:
 				return __( 'Your order changed after the payment started. Please contact the store.', 'liddie-for-woocommerce' );
 			case PaymentCreationFailed::TEMPORARY:
@@ -424,5 +429,40 @@ final class Messages {
 		}
 		$amount = Terms::minimumAmount( $figure[0], $figure[1] );
 		return null === $amount ? null : array( $amount, $figure[1] );
+	}
+
+	/**
+	 * A core quote (MinimumHint::quote(): the minimum in the order currency, else Liddie's own
+	 * USD figure, never a converted one) as a figure to show: [amount, ISO currency] with the
+	 * currency's decimals, or null when there is none or it is not a sane figure (at most nine
+	 * whole digits, a three-letter code).
+	 *
+	 * @param array{amount: string, currency: string}|null $quote The core's quote.
+	 * @return array{0: string, 1: string}|null
+	 */
+	public static function quote_figure( ?array $quote ): ?array {
+		if ( null === $quote || 1 !== preg_match( '/^[A-Z]{3}$/D', $quote['currency'] ) || 1 !== preg_match( '/^\d{1,9}(\.\d{1,18})?$/D', $quote['amount'] ) ) {
+			return null;
+		}
+		$amount = Terms::minimumAmount( $quote['amount'], $quote['currency'] );
+		return null === $amount ? null : array( $amount, $quote['currency'] );
+	}
+
+	/**
+	 * The figure to quote with a below-minimum refusal of a payment request: the minimum Liddie
+	 * stated in the order currency, else the core's quote for the refused coin (after the
+	 * refusal was remembered: Liddie's own USD figure when no order-currency figure is known),
+	 * else none. An uncertain refusal never quotes a figure.
+	 *
+	 * @param PaymentCreationFailed                        $failure        The core's failure.
+	 * @param string|null                                  $order_currency ISO currency of the order.
+	 * @param array{amount: string, currency: string}|null $quote          The core's quote for the refused coin, if any.
+	 * @return array{0: string, 1: string}|null
+	 */
+	public static function refusal_figure( PaymentCreationFailed $failure, ?string $order_currency, ?array $quote ): ?array {
+		if ( PaymentCreationFailed::BELOW_MINIMUM !== $failure->reason || ! $failure->minimumCertain ) {
+			return null;
+		}
+		return self::minimum_figure( $failure, $order_currency ) ?? self::quote_figure( $quote );
 	}
 }

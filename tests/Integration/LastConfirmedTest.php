@@ -142,6 +142,73 @@ final class LastConfirmedTest extends IntegrationCase {
 		self::assertSame( '0.2', CoreFactory::core()->lastConfirmedPayment( (string) $order->get_id() )?->received );
 	}
 
+	public function test_a_stale_partial_read_never_lowers_received_or_raises_remaining_on_the_live_page(): void {
+		// The verified finding: two PARTIALLY_PAID reads, 0.3 then a stale 0.1, showed Received
+		// 0.1 / Remaining 0.4 and invited the payer to send too much.
+		$order   = $this->order();
+		$payment = $this->payment_for(
+			$order,
+			array(
+				'status'          => 'PARTIALLY_PAID',
+				'amountPaid'      => 0.3,
+				'amountPaidExact' => '0.3',
+			)
+		);
+		self::forget_throttle( $order );
+		[ $first ] = $this->visit( $order );
+		self::assertStringContainsString( "<span class=\"liddie-return__label\">Received</span><span class=\"liddie-return__value\">0.3\u{00A0}LTC</span>", $first );
+		self::assertStringContainsString( "<span class=\"liddie-return__label\">Remaining</span><span class=\"liddie-return__value\">0.2\u{00A0}LTC</span>", $first );
+
+		$this->api->payments[ $payment ]['amountPaid']      = 0.1;
+		$this->api->payments[ $payment ]['amountPaidExact'] = '0.1';
+		self::forget_throttle( $order );
+		[ $text ] = $this->visit( $order );
+
+		self::assertStringContainsString( esc_html( CustomerMessages::STATUS_PARTIALLY_PAID ), $text, 'a live view, not a failed read' );
+		self::assertStringNotContainsString( esc_html( CustomerMessages::STATUS_LAST_CONFIRMED ), $text );
+		self::assertStringContainsString( "<span class=\"liddie-return__label\">Received</span><span class=\"liddie-return__value\">0.3\u{00A0}LTC</span>", $text );
+		self::assertStringContainsString( "<span class=\"liddie-return__label\">Remaining</span><span class=\"liddie-return__value\">0.2\u{00A0}LTC</span>", $text );
+		self::assertStringNotContainsString( '0.4', $text, 'never a Remaining built on the stale read' );
+		self::assertStringContainsString( 'href=', $text, 'the live partial still offers the payment page' );
+	}
+
+	public function test_a_stale_zero_after_a_signed_delivery_never_prints_received_zero(): void {
+		// final7 captures 16 and 27: WAITING stored Received 0, a signed delivery reported 0.2
+		// and expired the payment, then a stale read said EXPIRED with 0.
+		$order   = $this->order();
+		$payment = $this->payment_for( $order );
+		self::forget_throttle( $order );
+		$this->visit( $order );
+		self::assertSame( '0', CoreFactory::core()->lastConfirmedPayment( (string) $order->get_id() )?->received, 'the WAITING read stored Received 0' );
+		$this->api->settle(
+			$payment,
+			'EXPIRED',
+			array(
+				'amountPaid'      => 0,
+				'amountPaidExact' => '0',
+			)
+		);
+		$response = $this->deliver(
+			array(
+				'event'      => 'payment.expired',
+				'paymentId'  => $payment,
+				'status'     => 'EXPIRED',
+				'amountPaid' => 0.2,
+				'livemode'   => false,
+			)
+		);
+		self::assertSame( 200, $response->get_status() );
+		self::forget_throttle( $order );
+
+		[ $text, $heading ] = $this->visit( $order );
+
+		self::assertSame( Terms::STATUS_UNDERPAID, $heading );
+		self::assertStringContainsString( esc_html( CustomerMessages::STATUS_UNDERPAID ), $text );
+		self::assertDoesNotMatchRegularExpression( '/Received<\/span><span class="liddie-return__value">0\x{00A0}LTC/u', $text, 'never "Received 0" next to "your payment was received"' );
+		self::assertStringNotContainsString( 'Remaining', $text );
+		self::assertStringNotContainsString( 'href=', $text );
+	}
+
 	public function test_a_failed_read_shows_the_stored_underpaid_state_without_a_payment_step(): void {
 		$order   = $this->order();
 		$payment = $this->payment_for( $order );

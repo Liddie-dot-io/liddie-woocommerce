@@ -27,6 +27,14 @@ final class EndedWithMoneyTest extends TestCase {
 		self::assertSame( $core, ProcessedEventsTable::received_key_for( 87, self::ID ) );
 	}
 
+	public function test_the_status_row_of_an_unpaid_order_held_for_review_says_under_review(): void {
+		// A payment that settled without matching the order (final7 capture 24): never a bare "Paid".
+		self::assertSame( Terms::REVIEW_LABEL . ' (' . Terms::STATUS_PAID . ')', OrderPanel::status_text( 'FINISHED', false, true ) );
+		self::assertSame( Terms::REVIEW_LABEL, OrderPanel::status_text( '', false, true ) );
+		self::assertSame( Terms::STATUS_PAID, OrderPanel::status_text( 'FINISHED', false ), 'not held: Liddie\'s word' );
+		self::assertSame( Terms::STATUS_UNDERPAID . ' (' . Terms::STATUS_EXPIRED . ')', OrderPanel::status_text( 'EXPIRED', true, true ), 'a held Underpaid stays Underpaid' );
+	}
+
 	public function test_the_status_row_names_underpaid_with_the_status_it_ended_with(): void {
 		self::assertSame( Terms::STATUS_UNDERPAID . ' (' . Terms::STATUS_EXPIRED . ')', OrderPanel::status_text( 'EXPIRED', true ) );
 		self::assertSame( Terms::STATUS_UNDERPAID . ' (' . Terms::STATUS_CANCELLED . ')', OrderPanel::status_text( 'CANCELLED', true ) );

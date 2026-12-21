@@ -90,9 +90,9 @@ final class ReturnPage {
 	private static array $refusals = array();
 
 	/**
-	 * For a partly paid order: what was received and what is still due, by order id.
+	 * For a partly paid order: the figures to show (what was received and what is still due), by order id.
 	 *
-	 * @var array<int, array{received: string, invoiced: string, due: string, unit: string}|null>
+	 * @var array<int, list<array{0: string, 1: string}>>
 	 */
 	private static array $remaining = array();
 
@@ -158,7 +158,7 @@ final class ReturnPage {
 		$may_pay = $view->mayOfferPayment() && $status === $view->status;
 		if ( $view->readFailed ) {
 			self::$statuses[ $order_id ] = $status;
-			self::$stored[ $order_id ]   = self::last_confirmed_figures( $view->lastConfirmed, $status );
+			self::$stored[ $order_id ]   = self::view_figures( $view, $status );
 			if ( CustomerStatus::Processing === $status ) {
 				// An open order: the page keeps reloading (each reload tries to read Liddie again).
 				self::$stages[ $order_id ] = self::CHECKING;
@@ -167,7 +167,7 @@ final class ReturnPage {
 		}
 		if ( CustomerStatus::Underpaid === $status ) {
 			self::$statuses[ $order_id ] = $status;
-			self::$received[ $order_id ] = null === $view->lastConfirmed ? self::received_figure( $fresh ) : self::last_confirmed_figures( $view->lastConfirmed, $status );
+			self::$received[ $order_id ] = null === $view->lastConfirmed ? self::received_figure( $fresh ) : self::view_figures( $view, $status );
 			return;
 		}
 		// The core tells "nothing received" and "part received" apart; this page words every
@@ -181,8 +181,14 @@ final class ReturnPage {
 		$status                      = null === $stage ? $status : CustomerStatus::Processing;
 		self::$statuses[ $order_id ] = $status;
 		if ( null !== $stage ) {
-			self::$stages[ $order_id ]    = $stage;
-			self::$remaining[ $order_id ] = self::remaining_text( $fresh );
+			self::$stages[ $order_id ] = $stage;
+			// The figures of the read just merged into the last confirmed state (the core's
+			// ReturnView::figures()): Received never goes down, so a stale lower read can never
+			// show a larger Remaining and make the payer send too much. The raw last read is
+			// used only when no snapshot was stored.
+			self::$remaining[ $order_id ] = null === $view->lastConfirmed
+				? self::partial_figures_or_empty( self::remaining_text( $fresh ) )
+				: self::view_figures( $view, CustomerStatus::PartiallyPaid );
 			if ( false === $ended && $may_pay ) {
 				self::$pay_urls[ $order_id ] = $fresh->get_checkout_payment_url();
 			}
@@ -199,6 +205,30 @@ final class ReturnPage {
 	}
 
 	/**
+	 * The figures of the order's latest payment to show with a status, from the core's
+	 * ReturnView::figures(): the last confirmed state the read has just been merged into, on a
+	 * live view as after a failed read. Received never goes down (a stale lower read keeps the
+	 * larger confirmed figure), Remaining is derived from it, and a Received of zero for a
+	 * payment that took money is unknown and left out, never "0". Each figure keeps its coin
+	 * symbol; which rows are shown is last_confirmed_figures()'s rule.
+	 *
+	 * @param ReturnView     $view   The core's view of the return.
+	 * @param CustomerStatus $status Status the page shows.
+	 * @return list<array{0: string, 1: string}>
+	 */
+	public static function view_figures( ReturnView $view, CustomerStatus $status ): array {
+		$coin    = $view->lastConfirmed?->coin;
+		$figures = $view->figures();
+		$bare    = static function ( ?string $figure ) use ( $coin ): ?string {
+			if ( null === $figure || null === $coin ) {
+				return $figure;
+			}
+			return str_ends_with( $figure, ' ' . $coin ) ? substr( $figure, 0, - strlen( ' ' . $coin ) ) : null;
+		};
+		return self::figure_rows( $bare( $figures['requested'] ), $bare( $figures['received'] ), $bare( $figures['remaining'] ), $coin, $status );
+	}
+
+	/**
 	 * The last confirmed figures to show with a status, each with its coin symbol: Requested and
 	 * Received when known (an unknown figure is left out, never guessed), and Remaining only
 	 * while the payment is still open (Processing, or a stored Partially paid). A payment that ended or is held (Underpaid, Under review,
@@ -212,16 +242,29 @@ final class ReturnPage {
 		if ( null === $snapshot ) {
 			return array();
 		}
-		$symbol  = null === $snapshot->coin ? '' : ' ' . Terms::symbol( $snapshot->coin );
+		return self::figure_rows( $snapshot->requested, $snapshot->received, $snapshot->remaining(), $snapshot->coin, $status );
+	}
+
+	/**
+	 * Label and value rows for bare figures (see last_confirmed_figures()).
+	 *
+	 * @param string|null    $requested Requested, null when unknown.
+	 * @param string|null    $received  Received, null when unknown.
+	 * @param string|null    $remaining Remaining, null when unknown.
+	 * @param string|null    $coin      Coin ticker, null when unknown.
+	 * @param CustomerStatus $status    Status the page shows.
+	 * @return list<array{0: string, 1: string}>
+	 */
+	private static function figure_rows( ?string $requested, ?string $received, ?string $remaining, ?string $coin, CustomerStatus $status ): array {
+		$symbol  = null === $coin ? '' : ' ' . Terms::symbol( $coin );
 		$figures = array();
-		if ( null !== $snapshot->requested ) {
-			$figures[] = array( Messages::requested_label(), $snapshot->requested . $symbol );
+		if ( null !== $requested ) {
+			$figures[] = array( Messages::requested_label(), $requested . $symbol );
 		}
-		if ( null !== $snapshot->received ) {
-			$figures[] = array( Messages::received_label(), $snapshot->received . $symbol );
+		if ( null !== $received ) {
+			$figures[] = array( Messages::received_label(), $received . $symbol );
 		}
-		$remaining = $snapshot->remaining();
-		if ( in_array( $status, array( CustomerStatus::Processing, CustomerStatus::PartiallyPaid ), true ) && null !== $remaining && Decimal::isPositive( $remaining ) && null !== $snapshot->received && Decimal::isPositive( $snapshot->received ) ) {
+		if ( in_array( $status, array( CustomerStatus::Processing, CustomerStatus::PartiallyPaid ), true ) && null !== $remaining && Decimal::isPositive( $remaining ) && null !== $received && Decimal::isPositive( $received ) ) {
 			$figures[] = array( Messages::remaining_label(), $remaining . $symbol );
 		}
 		return $figures;
@@ -428,8 +471,7 @@ final class ReturnPage {
 		$action = in_array( $stage, array( self::AWAITING, self::PARTIAL ), true ) ? $pay_url : '';
 		$label  = __( 'Return to the payment page', 'liddie-for-woocommerce' );
 		if ( self::PARTIAL === $stage ) {
-			$remaining = self::$remaining[ $order_id ] ?? null;
-			return self::render( Messages::for_status( CustomerStatus::PartiallyPaid, '' !== $action ), null === $remaining ? array() : self::partial_figures( $remaining ), $action, $label );
+			return self::render( Messages::for_status( CustomerStatus::PartiallyPaid, '' !== $action ), self::$remaining[ $order_id ] ?? array(), $action, $label );
 		}
 		return self::render( self::processing_text( $stage, self::$reloading[ $order_id ] ?? self::should_refresh( $stage, self::refreshes_done( $order_id ) ), '' !== $action ), array(), $action, $label );
 	}
@@ -553,6 +595,16 @@ final class ReturnPage {
 			'due'      => $due,
 			'unit'     => $unit,
 		);
+	}
+
+	/**
+	 * The partial_figures() of remaining_text(), or no figures when those are not usable.
+	 *
+	 * @param array{received: string, invoiced: string, due: string, unit: string}|null $remaining Amounts.
+	 * @return list<array{0: string, 1: string}>
+	 */
+	private static function partial_figures_or_empty( ?array $remaining ): array {
+		return null === $remaining ? array() : self::partial_figures( $remaining );
 	}
 
 	/**

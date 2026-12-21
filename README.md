@@ -57,15 +57,22 @@ shows a notice.
   safely.
 - **Same read-back everywhere.** The return page and the Action Scheduler check
   (`liddie_wc_reconcile`, every 10 minutes) use the same read-back, so a lost webhook never
-  strands a payment.
+  strands a payment. Each run reads 10 orders in two lanes, so no order is starved: half go
+  to the newest orders never checked yet (a new order is read on the next run), the rest to
+  the least recently checked (never checked counting as oldest, lowest id first), so every
+  awaiting order of the last 14 days is read within a bounded number of runs, also beyond the
+  newest 200. A cancelled order the check has no reason to read counts as checked and moves to
+  the back.
 - **Return page polling.** While the payment is awaited, confirming or still being read, the
   order-received page reloads itself every 15 seconds, at most 40 times (about ten minutes), and
   reads Liddie at most once every 10 seconds per order. An open tab therefore costs at most 40
   reads of the merchant's API budget. Polling while the payment is still awaited is deliberate
   (since 0.3.0): it reverses the earlier choice of sparing that budget, because the page tells
   the payer it updates when the payment arrives. A partly paid order is not reloaded; its
-  page shows the sentence, the received and remaining amounts as a short list, and a
-  "Return to the payment page" button.
+  page shows the sentence, the requested, received and remaining amounts as a short list, and a
+  "Return to the payment page" button. The amounts are the core's monotonic figures
+  (`ReturnView::figures()`): Received never goes down when a later read is stale, so Remaining
+  is never overstated, and a payment that took money never shows "Received 0".
 - **Idempotent creation.** The idempotency key is derived from the store id, the order, the
   attempt, the total and the currency, so a double submit never creates a second payment.
 - **Minimums.** Each coin has a minimum order. The checkout reads the published list once
@@ -77,8 +84,11 @@ shows a notice.
   - in a EUR store the plugin uses the EUR minimum Liddie stated in an earlier refusal (kept only
     with the refusal's own USD minimum), or an estimate from the EUR/USD rate that refusal
     implied (with a 2% margin). Before Liddie has stated one, a coin is disabled only when the
-    total is certainly below the minimum at any plausible rate, and is then marked
-    "Unavailable" without a figure (never a USD amount).
+    total is certainly below the minimum at any plausible rate, and is then quoted with
+    Liddie's own USD figure ("Minimum 25.00 USD", the core's `MinimumHint::quote()`), never a
+    EUR figure converted at a guessed rate; "Unavailable" only when Liddie gave no figure. The
+    below-minimum refusal names the same figure. The "lowest minimum" of the sentence for
+    several coins compares figures in the order currency only.
 
   On the pay-for-order page the order's own total and currency are used (with a
   multi-currency plugin they may differ from the store currency); in the checkout, the cart

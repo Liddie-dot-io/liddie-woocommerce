@@ -84,7 +84,7 @@ final class OrderRepository implements OrderStore, StoresPaymentSnapshots {
 	/** WooCommerce statuses that move to on-hold when a payment needs review. */
 	private const HOLDABLE_STATUSES = array( 'pending', 'failed' );
 
-	/** At most this many candidate orders are loaded per reconcile pass. */
+	/** At most this many candidate orders are loaded per reconcile lane. */
 	private const AWAITING_SCAN_LIMIT = 200;
 
 	/** Liddie statuses after which the payment takes no more money in the normal flow. */
@@ -109,12 +109,21 @@ final class OrderRepository implements OrderStore, StoresPaymentSnapshots {
 	private readonly ?\Closure $scope;
 
 	/**
+	 * Candidates one reconcile lane loads at most (AWAITING_SCAN_LIMIT; smaller only in tests).
+	 *
+	 * @var int
+	 */
+	private readonly int $scan_limit;
+
+	/**
 	 * The order port.
 	 *
-	 * @param (\Closure(): list<int>)|null $scope Test-only order scope for the reconcile scan.
+	 * @param (\Closure(): list<int>)|null $scope      Test-only order scope for the reconcile scan.
+	 * @param int                          $scan_limit Test-only: candidates one reconcile lane loads at most.
 	 */
-	public function __construct( ?\Closure $scope = null ) {
-		$this->scope = $scope;
+	public function __construct( ?\Closure $scope = null, int $scan_limit = self::AWAITING_SCAN_LIMIT ) {
+		$this->scope      = $scope;
+		$this->scan_limit = max( 1, $scan_limit );
 	}
 
 	/**
@@ -390,52 +399,105 @@ final class OrderRepository implements OrderStore, StoresPaymentSnapshots {
 	}
 
 	/**
-	 * Liddie orders still awaiting payment, least recently checked first.
+	 * Liddie orders still awaiting payment, in two lanes so no order is starved (the core's
+	 * OrderStore contract since 0.3.1). Orders a webhook settled are never marked checked, so a
+	 * backlog of never-checked orders, or one scan of the newest orders only, could keep an
+	 * order whose webhook was lost out of every run:
+	 * - the newest never-checked orders get the first half of the batch, so a new order is read
+	 *   on the next run;
+	 * - the rest goes to the least recently checked (never checked counting as oldest, lowest id
+	 *   first), so every order inside the lookback is read within a bounded number of runs.
+	 * A scanned order the reconcile does not need to read (worth_reading() false) is marked
+	 * checked now, so it moves to the back and can never fill a lane's scan window for good.
 	 *
 	 * @param \DateTimeImmutable $created_after Oldest creation time.
 	 * @param int                $limit        Maximum number of orders.
 	 * @return list<Order>
 	 */
 	public function findAwaitingPayment( \DateTimeImmutable $created_after, int $limit ): array { // phpcs:ignore WordPress.NamingConventions.ValidFunctionName.MethodNameInvalid -- Implements the core's OrderStore interface.
+		if ( $limit < 1 ) {
+			return array();
+		}
+		$scope = null === $this->scope ? null : ( $this->scope )();
+		$fresh = $this->awaiting_lane( $created_after, $scope, intdiv( $limit + 1, 2 ), false, 'DESC', array() );
+		$taken = array_keys( $fresh );
+		$older = $this->awaiting_lane( $created_after, $scope, $limit - count( $fresh ), false, 'ASC', $taken );
+		$taken = array_merge( $taken, array_keys( $older ) );
+		$rest  = $this->awaiting_lane( $created_after, $scope, $limit - count( $fresh ) - count( $older ), true, 'ASC', $taken );
+		return array_merge( array_values( $fresh ), array_values( $older ), array_values( $rest ) );
+	}
+
+	/**
+	 * One lane of findAwaitingPayment(): up to $limit orders worth reading, from one scan of at
+	 * most AWAITING_SCAN_LIMIT candidates ($this->scan_limit).
+	 *
+	 * @param \DateTimeImmutable $created_after Oldest creation time.
+	 * @param list<int>|null     $scope         Test-only order scope, null in production.
+	 * @param int                $limit         Maximum number of orders.
+	 * @param bool               $checked       False: never-checked orders by id ($direction); true: checked orders, least recently checked first.
+	 * @param 'ASC'|'DESC'       $direction     Id order of the never-checked lane.
+	 * @param list<int>          $exclude       Orders an earlier lane already took.
+	 * @return array<int, Order> Keyed by order id, in lane order.
+	 */
+	private function awaiting_lane( \DateTimeImmutable $created_after, ?array $scope, int $limit, bool $checked, string $direction, array $exclude ): array {
+		if ( $limit < 1 ) {
+			return array();
+		}
 		// Cancelled orders are scanned too: a payment that settles on an order cancelled by hand
 		// (or by another plugin) must raise the review flag, even when its webhook is lost.
-		$ids        = wc_get_orders(
-			array(
-				'status'         => array_merge( self::PAYABLE_STATUSES, array( 'cancelled' ) ),
-				'payment_method' => Plugin::GATEWAY_ID,
-				'date_created'   => '>=' . $created_after->getTimestamp(),
-				'limit'          => self::AWAITING_SCAN_LIMIT,
-				'orderby'        => 'date',
-				'order'          => 'DESC',
-				'return'         => 'ids',
-				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Bounded by status, gateway, date and limit.
-					array(
-						'key'     => self::META_PAYMENT_ID,
-						'compare' => 'EXISTS',
-					),
+		$query = array(
+			'status'         => array_merge( self::PAYABLE_STATUSES, array( 'cancelled' ) ),
+			'payment_method' => Plugin::GATEWAY_ID,
+			'date_created'   => '>=' . $created_after->getTimestamp(),
+			'limit'          => $this->scan_limit,
+			'return'         => 'ids',
+			'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Bounded by status, gateway, date and limit.
+				'relation'       => 'AND',
+				array(
+					'key'     => self::META_PAYMENT_ID,
+					'compare' => 'EXISTS',
 				),
-			)
+				'liddie_checked' => $checked
+					? array(
+						'key'     => self::META_CHECKED_AT,
+						'compare' => 'EXISTS',
+						'type'    => 'NUMERIC',
+					)
+					: array(
+						'key'     => self::META_CHECKED_AT,
+						'compare' => 'NOT EXISTS',
+					),
+			),
+			'orderby'        => $checked ? array(
+				'liddie_checked' => 'ASC',
+				'ID'             => 'ASC',
+			) : array( 'ID' => $direction ),
 		);
-		$scope      = null === $this->scope ? null : ( $this->scope )();
-		$candidates = array();
+		if ( array() !== $exclude ) {
+			$query['exclude'] = $exclude;
+		}
+		if ( null !== $scope ) {
+			// An empty list would mean "no restriction" to the order query: 0 is no order.
+			$query['post__in'] = array() === $scope ? array( 0 ) : $scope;
+		}
+		$ids    = wc_get_orders( $query );
+		$orders = array();
 		foreach ( is_array( $ids ) ? $ids : array() as $id ) {
+			if ( count( $orders ) >= $limit ) {
+				break;
+			}
 			$order = wc_get_order( $id );
-			if ( ! $order instanceof \WC_Order || ( null !== $scope && ! in_array( $order->get_id(), $scope, true ) ) ) {
+			if ( ! $order instanceof \WC_Order || ( null !== $scope && ! in_array( $order->get_id(), $scope, true ) ) || isset( $orders[ $order->get_id() ] ) ) {
 				continue;
 			}
-			if ( self::worth_reading( $order ) ) {
-				$candidates[] = array( (int) self::meta_string( $order, self::META_CHECKED_AT ), $order );
+			if ( ! self::worth_reading( $order ) ) {
+				$order->update_meta_data( self::META_CHECKED_AT, (string) time() );
+				$order->save_meta_data();
+				continue;
 			}
-		}
-		usort(
-			$candidates,
-			static fn ( array $a, array $b ): int => $a[0] <=> $b[0]
-		);
-		$orders = array();
-		foreach ( array_slice( $candidates, 0, max( 0, $limit ) ) as $candidate ) {
-			$found = $this->find( (string) $candidate[1]->get_id() );
+			$found = $this->find( (string) $order->get_id() );
 			if ( null !== $found ) {
-				$orders[] = $found;
+				$orders[ $order->get_id() ] = $found;
 			}
 		}
 		return $orders;

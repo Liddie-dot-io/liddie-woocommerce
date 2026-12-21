@@ -101,7 +101,10 @@ final class OrderPanel {
 			echo '<p class="liddie-order-panel__stale">' . esc_html( Messages::last_confirmed_notice() ) . '</p>';
 		}
 		echo '<dl class="liddie-order-panel__list">';
-		self::row( __( 'Status', 'liddie-for-woocommerce' ), null === $snapshot ? self::status_text( $status, $ended ) : Messages::status_label( $snapshot->status ) );
+		// An unpaid order held for review (a payment that did not match the order) reads Under
+		// review, never a bare "Paid" next to the review banner.
+		$held = OrderRepository::needs_review( $order ) && ! $order->is_paid();
+		self::row( __( 'Status', 'liddie-for-woocommerce' ), null === $snapshot ? self::status_text( $status, $ended, $held ) : Messages::status_label( $snapshot->status ) );
 		if ( null !== $snapshot ) {
 			$date = get_option( 'date_format' );
 			$time = get_option( 'time_format' );
@@ -156,15 +159,22 @@ final class OrderPanel {
 
 	/**
 	 * The Status row: the status word of the last read, or "Underpaid (Expired)" when the
-	 * payment ended after money arrived (the core holds such an order as Underpaid).
+	 * payment ended after money arrived (the core holds such an order as Underpaid), or
+	 * "Under review (Paid)" for an unpaid order held for review (Terms::REVIEW_LABEL with
+	 * Liddie's word for the payment, which may have settled without matching the order).
 	 *
 	 * @param string $status Last Liddie status read ('' when never read).
 	 * @param bool   $ended  Whether a payment of the order ended after money arrived.
+	 * @param bool   $held   Whether the unpaid order is held for review.
 	 */
-	public static function status_text( string $status, bool $ended ): string {
+	public static function status_text( string $status, bool $ended, bool $held = false ): string {
 		$word = '' === $status ? __( 'Not read yet', 'liddie-for-woocommerce' ) : self::status_label( $status );
 		if ( ! $ended ) {
-			return $word;
+			if ( ! $held ) {
+				return $word;
+			}
+			$review = Messages::review_label();
+			return '' === $status || $word === $review ? $review : $review . ' (' . $word . ')';
 		}
 		return '' === $status ? Messages::status_label( CustomerStatus::Underpaid ) : Messages::status_label( CustomerStatus::Underpaid ) . ' (' . $word . ')';
 	}

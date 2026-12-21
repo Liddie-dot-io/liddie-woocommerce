@@ -146,13 +146,15 @@ final class Gateway extends \WC_Payment_Gateway {
 				wc_add_notice( Messages::for_status( CustomerStatus::Underpaid ), 'error' );
 				return array( 'result' => 'failure' );
 			}
-			Minimums::remember_refusal( $e, $choice, $order->get_currency(), Minimums::exact_total( $order->get_total( 'edit' ), $order->get_currency() ) );
-			RefusalRecord::record( $order, $e, $choice );
-			$order->add_order_note( self::failure_note( $e, $choice, $order->get_currency() ) );
+			$total = Minimums::exact_total( $order->get_total( 'edit' ), $order->get_currency() );
+			Minimums::remember_refusal( $e, $choice, $order->get_currency(), $total );
+			$quote = self::refusal_quote( $e, $choice, $order->get_currency(), $total );
+			RefusalRecord::record( $order, $e, $choice, $quote );
+			$order->add_order_note( self::failure_note( $e, $choice, $order->get_currency(), $quote ) );
 			if ( self::is_display_currency_conflict( $e ) ) {
 				AdminNotices::flag_display_currency_conflict( $order->get_currency() );
 			}
-			wc_add_notice( Messages::for_creation_failure( $e, $choice, $order->get_currency() ), 'error' );
+			wc_add_notice( Messages::for_creation_failure( $e, $choice, $order->get_currency(), $quote ), 'error' );
 			return array( 'result' => 'failure' );
 		} catch ( \InvalidArgumentException $e ) {
 			CoreFactory::logger()->log( 'error', 'The store return URL is not a valid absolute URL', array( 'orderId' => (string) $order->get_id() ) );
@@ -247,14 +249,34 @@ final class Gateway extends \WC_Payment_Gateway {
 	}
 
 	/**
+	 * The core's quote for a coin Liddie just refused below its minimum (MinimumHint::quote()
+	 * after the refusal was remembered): the minimum in the order currency, else Liddie's own
+	 * USD figure, never a converted one. Null for any other failure, an uncertain refusal, or
+	 * no coin chosen (the payer picks it on Liddie).
+	 *
+	 * @param PaymentCreationFailed $failure  The core's failure.
+	 * @param string|null           $ticker   The coin the payment was requested in.
+	 * @param string                $currency ISO currency of the order.
+	 * @param string                $total    Exact order total (Minimums::exact_total()).
+	 * @return array{amount: string, currency: string}|null
+	 */
+	private static function refusal_quote( PaymentCreationFailed $failure, ?string $ticker, string $currency, string $total ): ?array {
+		if ( PaymentCreationFailed::BELOW_MINIMUM !== $failure->reason || ! $failure->minimumCertain || null === $ticker ) {
+			return null;
+		}
+		return Minimums::service()->assess( $ticker, $currency, $total )->quote();
+	}
+
+	/**
 	 * Private order note explaining, in plain words, why the payment did not start and what
 	 * the payer was told.
 	 *
-	 * @param PaymentCreationFailed $failure The core's failure.
-	 * @param string|null           $ticker   Currency the payer picked.
-	 * @param string                $currency ISO currency of the order.
+	 * @param PaymentCreationFailed                        $failure  The core's failure.
+	 * @param string|null                                  $ticker   Currency the payer picked.
+	 * @param string                                       $currency ISO currency of the order.
+	 * @param array{amount: string, currency: string}|null $quote    The core's quote for the refused coin, if any.
 	 */
-	public static function failure_note( PaymentCreationFailed $failure, ?string $ticker, string $currency ): string {
+	public static function failure_note( PaymentCreationFailed $failure, ?string $ticker, string $currency, ?array $quote = null ): string {
 		if ( self::is_display_currency_conflict( $failure ) ) {
 			return sprintf(
 				/* translators: %s: store currency, for example USD */
@@ -264,7 +286,7 @@ final class Gateway extends \WC_Payment_Gateway {
 		}
 		$coin = null === $ticker ? __( 'the payment method', 'liddie-for-woocommerce' ) : Currencies::label( $ticker );
 		if ( PaymentCreationFailed::BELOW_MINIMUM === $failure->reason ) {
-			$figure = Messages::minimum_figure( $failure, $currency );
+			$figure = Messages::refusal_figure( $failure, $currency, $quote );
 			if ( null === $figure ) {
 				return sprintf(
 					/* translators: %s: coin, for example LTC (Litecoin), or "the payment method" */

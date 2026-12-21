@@ -246,6 +246,36 @@ final class OrderFlowTest extends IntegrationCase {
 		}
 	}
 
+	public function test_a_refusal_with_only_a_usd_figure_quotes_liddies_usd_minimum_in_a_eur_store(): void {
+		// Core 802131a: Liddie refused 22 EUR in USDT stating only its USD minimum. The payer is
+		// quoted that true figure (never a EUR one converted at a guess), at the refusal, under
+		// the disabled coin and on the order's return page.
+		$order                          = $this->order( '22.00', 'EUR' );
+		$_POST[ CurrencyPicker::FIELD ] = 'USDT_TRC20';
+		$this->api->overrides['POST /api/v1/payments'] = static fn (): array => RoutedTransport::below_minimum(
+			array(
+				'message'         => 'Amount below the minimum',
+				'minimumAmount'   => null,
+				'minimumCurrency' => null,
+				'minimumUsd'      => 25,
+			)
+		);
+		set_query_var( 'order-pay', (string) $order->get_id() );
+		try {
+			self::assertSame( 'failure', ( new Gateway() )->process_payment( $order->get_id() )['result'] );
+
+			$expected = sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '25.00', 'USD' );
+			self::assertSame( $expected, wc_get_notices( 'error' )[0]['notice'] ?? null );
+			$usdt = self::choice( 'USDT_TRC20' )['hint'];
+			self::assertTrue( $usdt->isDisabled() );
+			self::assertSame( 'Minimum 25.00 USD', CurrencyPicker::hint_text( $usdt ) );
+			self::assertSame( $expected, \Liddie\WooCommerce\Store\RefusalRecord::message( self::fresh( $order ) ) );
+			self::assertStringNotContainsString( 'EUR)', $expected );
+		} finally {
+			set_query_var( 'order-pay', '' );
+		}
+	}
+
 	public function test_a_payable_order_with_no_choice_still_asks_for_one(): void {
 		$order = $this->order( '40.00', 'EUR' );
 		set_query_var( 'order-pay', (string) $order->get_id() );

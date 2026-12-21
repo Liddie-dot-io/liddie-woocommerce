@@ -88,14 +88,18 @@ final class RegressionTest extends IntegrationCase {
 		self::assertCount( 1, ( new OrderRepository() )->payment_ids( self::fresh( $order ) ) );
 	}
 
-	public function test_a_eur_total_below_the_minimum_never_names_a_usd_figure(): void {
+	public function test_a_eur_total_below_the_minimum_never_names_a_converted_figure(): void {
 		// The reported case: USDT (TRON) with a 3 EUR order and a code-less 400 from Liddie.
+		// Core 802131a: no EUR figure is known, so the refusal names Liddie's own published USD
+		// minimum, never a EUR figure converted at a guessed rate.
 		$order                          = $this->order( '3.00', 'EUR' );
 		$_POST[ CurrencyPicker::FIELD ] = 'USDT_TRC20';
 		$this->api->overrides['POST /api/v1/payments'] = static fn (): array => RoutedTransport::json( 400, array( 'error' => 'Payment creation failed' ) );
 
 		self::assertSame( 'failure', ( new Gateway() )->process_payment( $order->get_id() )['result'] );
-		self::assertSame( CustomerMessages::BELOW_MINIMUM, wc_get_notices( 'error' )[0]['notice'] ?? null );
+		$notice = wc_get_notices( 'error' )[0]['notice'] ?? null;
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '25.00', 'USD' ), $notice );
+		self::assertStringNotContainsString( 'EUR', (string) $notice );
 	}
 
 	public function test_a_cold_minimum_cache_costs_one_request_for_every_currency(): void {

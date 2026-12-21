@@ -8,6 +8,28 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ### Fixed
 
+- Core b705eac bundle (still 0.3.1): core 802131a, d4b83e4 and b705eac.
+- **Money safety:** the order-received page of a partly paid order printed the raw figures of
+  the latest read, so two reads of 0.3 then a stale 0.1 showed Received 0.1 / Remaining 0.4 and
+  invited an overpayment. The live partial view now shows the core's monotonic
+  `ReturnView::figures()` (the last confirmed state the read was just merged into): Requested,
+  Received (never lowered) and Remaining derived from it. With core d4b83e4 a payment that took
+  money (Paid, Partially paid, Underpaid, Under review) never prints "Received 0" after a
+  WAITING read stored 0 and a later read lost the amount; the row is left out instead.
+- Below the minimum in a EUR store with no EUR figure known (cold cache), a coin disabled by the
+  rate band read "Unavailable" and a refusal named no figure. The line under the coin, the
+  single-coin notice and the refusal sentence (checkout notice, order note, kept refusal on the
+  order-received page) now use the core's `MinimumHint::quote()`: the order-currency figure when
+  known, else Liddie's own USD figure ("minimum 25.00 USD"), never a converted one. The
+  "lowest minimum" of the several-coins sentence still compares order-currency figures only.
+- The scheduled check scanned only the 200 newest orders, so an order outside them whose
+  webhook was lost was never read again. `OrderRepository::findAwaitingPayment()` now fills the
+  batch in two lanes (core b705eac contract): the newest never-checked orders, then the least
+  recently checked (never checked first, lowest id first), each lane from its own bounded
+  scan; a scanned cancelled order not worth reading is marked checked so it moves to the back.
+- The order panel Status row of an unpaid order held for review read Liddie's "Paid" next to the
+  review banner; it now reads "Under review (Paid)" (`Terms::REVIEW_LABEL`). The on-hold note
+  keeps "needs review", the wording of the core's own review note (`Terms::NOTE_REVIEW`).
 - Core d46136f (still 0.3.1): Liddie not knowing the order's latest payment counts as a failed
   read (last stored state, no payment step); a stored Partially paid stays Partially paid; the
   order-received page never promises a step it does not show: without a payment link, Awaiting

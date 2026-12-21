@@ -81,7 +81,7 @@ Refund it in the Liddie dashboard (the order panel links to the payment). A cryp
 
 = Why does the checkout say the amount is below the minimum? =
 
-Each coin has a minimum order, because network fees make very small payments uneconomic. The checkout shows each minimum in the order currency ("Minimum 23.00 EUR") and disables a coin whose minimum is above the order total. In a EUR store a coin may at first be marked "Unavailable" without a figure, until Liddie has stated the EUR minimum once. If the payer still reaches a refusal, the checkout explains that the total is below the minimum and asks for another coin or more items. The order's confirmation page then says the same and links back to the checkout.
+Each coin has a minimum order, because network fees make very small payments uneconomic. The checkout shows each minimum in the order currency ("Minimum 23.00 EUR") and disables a coin whose minimum is above the order total. In a EUR store a coin may at first be quoted with Liddie's own USD minimum ("Minimum 25.00 USD"), until Liddie has stated the EUR minimum once; a figure is never converted at a guessed rate. If the payer still reaches a refusal, the checkout explains that the total is below the minimum and asks for another coin or more items. The order's confirmation page then says the same and links back to the checkout.
 
 = The checkout says the payment method is not available. =
 
@@ -115,6 +115,10 @@ WooCommerce > Status > Logs, source `liddie-for-woocommerce`. Turn on "Debug log
 * Money safety: a payment that expired or was cancelled after part of the amount arrived is held as Underpaid and the payer is never offered a new payment for the full total.
 * When Liddie cannot be reached, the return page shows the last confirmed status and amounts and offers no payment step; the order panel says so and shows the last confirmed amounts.
 * The order panel and the admin notice use the shared term "Under review"; a paid order no longer shows its payment id twice.
+* The return page of a partly paid order never lowers the received amount after a stale read, so the remaining amount is never overstated, and a payment that took money never shows "Received 0".
+* Below the minimum in a EUR store the checkout quotes Liddie's own USD minimum when no EUR figure is known yet, never a converted one.
+* The scheduled payment check reaches every awaiting order within a bounded number of runs, also in stores with more than 200 recent orders.
+* The order panel of an unpaid order held for review reads "Under review" instead of "Paid".
 
 = 0.3.1 =
 * An amount and its currency ("23.00 EUR") always stay on one line in the coin tiles, the checkout notices and the order panel.

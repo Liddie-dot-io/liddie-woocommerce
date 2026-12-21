@@ -82,6 +82,45 @@ final class MessagesTest extends TestCase {
 		self::assertSame( CustomerMessages::BELOW_MINIMUM, Messages::for_creation_failure( $failure, 'BTC', 'EUR' ) );
 	}
 
+	public function test_a_refusal_without_a_eur_figure_is_quoted_with_the_core_quote(): void {
+		// Core 802131a: the refusal stated only a USD minimum; the core quote for the refused
+		// coin is Liddie's own USD figure, never a converted EUR one.
+		$failure = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '25' );
+		$quote   = array(
+			'amount'   => '25',
+			'currency' => 'USD',
+		);
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '25.00', 'USD' ), Messages::for_creation_failure( $failure, 'BTC', 'EUR', $quote ) );
+		self::assertSame( array( '25.00', 'USD' ), Messages::refusal_figure( $failure, 'EUR', $quote ) );
+	}
+
+	public function test_a_refusal_figure_stated_in_the_order_currency_wins_over_the_quote(): void {
+		$failure = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '5', true, '4.6', 'EUR' );
+		$quote   = array(
+			'amount'   => '5',
+			'currency' => 'USD',
+		);
+		self::assertSame( array( '4.60', 'EUR' ), Messages::refusal_figure( $failure, 'EUR', $quote ) );
+	}
+
+	public function test_an_uncertain_or_other_refusal_never_takes_the_quote(): void {
+		$quote = array(
+			'amount'   => '25',
+			'currency' => 'USD',
+		);
+		self::assertNull( Messages::refusal_figure( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '25', false ), 'EUR', $quote ) );
+		self::assertNull( Messages::refusal_figure( new PaymentCreationFailed( PaymentCreationFailed::TEMPORARY, 'x' ), 'EUR', $quote ) );
+		self::assertSame( CustomerMessages::POSSIBLY_BELOW_MINIMUM, Messages::for_creation_failure( new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '25', false ), 'BTC', 'EUR', $quote ) );
+	}
+
+	public function test_an_attacker_shaped_quote_is_never_shown(): void {
+		self::assertNull( Messages::quote_figure( null ) );
+		self::assertNull( Messages::quote_figure( array( 'amount' => '1e9', 'currency' => 'USD' ) ) );
+		self::assertNull( Messages::quote_figure( array( 'amount' => '1234567890', 'currency' => 'USD' ) ) );
+		self::assertNull( Messages::quote_figure( array( 'amount' => '25', 'currency' => 'usd<b>' ) ) );
+		self::assertSame( array( '25.00', 'USD' ), Messages::quote_figure( array( 'amount' => '25', 'currency' => 'USD' ) ) );
+	}
+
 	public function test_a_possibly_below_minimum_refusal_says_may_be_and_never_quotes_a_figure(): void {
 		// Core 5ccd305: an uncertain refusal never quotes a figure, not even a USD one in a USD store.
 		$with    = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, '25', false );

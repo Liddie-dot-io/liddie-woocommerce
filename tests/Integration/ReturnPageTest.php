@@ -108,6 +108,10 @@ final class ReturnPageTest extends IntegrationCase {
 	}
 
 	public function test_a_below_minimum_refusal_without_a_figure_says_so_without_one(): void {
+		// Liddie stated no figure and its published list has none for the coin either: no
+		// figure is known anywhere, so the sentence names none (never a guess).
+		unset( $this->api->minimums['USDT_TRC20'] );
+		$this->api->overrides['GET /api/v1/min-orders/USDT_TRC20'] = static fn (): array => RoutedTransport::json( 404, array( 'ok' => false ) );
 		$order = $this->order( '22.00', 'EUR' );
 		$this->checkout(
 			$order,
@@ -163,13 +167,18 @@ final class ReturnPageTest extends IntegrationCase {
 		self::assertStringContainsString( esc_html( CustomerMessages::STATUS_UNKNOWN ), $html );
 	}
 
-	public function test_a_figure_in_another_currency_or_attacker_shaped_is_not_named(): void {
+	public function test_a_figure_in_a_third_currency_or_attacker_shaped_is_not_named(): void {
 		$order = $this->order( '22.00', 'EUR' );
-		foreach ( array( array( '25.00', 'USD' ), array( '<b>1</b>', 'EUR' ), array( '1e9', 'EUR' ) ) as [ $amount, $currency ] ) {
+		// USD is Liddie's own figure (the core quote when no EUR figure was known) and is named;
+		// any other currency or a malformed amount is not.
+		foreach ( array( array( '25.00', 'GBP' ), array( '<b>1</b>', 'EUR' ), array( '1e9', 'EUR' ), array( '1e9', 'USD' ) ) as [ $amount, $currency ] ) {
 			$order->update_meta_data( RefusalRecord::META_REFUSAL, array( 'ticker' => 'BTC', 'certain' => 'yes', 'amount' => $amount, 'currency' => $currency ) );
 			$order->save();
 			self::assertSame( CustomerMessages::BELOW_MINIMUM, RefusalRecord::message( self::fresh( $order ) ), $amount . ' ' . $currency );
 		}
+		$order->update_meta_data( RefusalRecord::META_REFUSAL, array( 'ticker' => 'BTC', 'certain' => 'yes', 'amount' => '25.00', 'currency' => 'USD' ) );
+		$order->save();
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_WITH_FIGURE, '25.00', 'USD' ), RefusalRecord::message( self::fresh( $order ) ) );
 		$order->update_meta_data( RefusalRecord::META_REFUSAL, array( 'ticker' => '', 'certain' => 'no', 'amount' => '23.00', 'currency' => 'EUR' ) );
 		$order->save();
 		self::assertSame( CustomerMessages::POSSIBLY_BELOW_MINIMUM_ANY_COIN, RefusalRecord::message( self::fresh( $order ) ), 'uncertain: never a figure; no coin: to pay with crypto' );
