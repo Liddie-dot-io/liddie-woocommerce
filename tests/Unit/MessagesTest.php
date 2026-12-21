@@ -112,7 +112,15 @@ final class MessagesTest extends TestCase {
 	public function test_status_text_matches_the_core(): void {
 		foreach ( CustomerStatus::cases() as $status ) {
 			self::assertSame( CustomerMessages::forStatus( $status ), Messages::for_status( $status ), $status->name );
+			self::assertSame( CustomerMessages::forStatus( $status, PayerContext::Order, false, false, false ), Messages::for_status( $status, false ), $status->name . ' without a payment step' );
 		}
+	}
+
+	public function test_a_page_without_a_payment_step_never_promises_one(): void {
+		foreach ( CustomerStatus::cases() as $status ) {
+			self::assertDoesNotMatchRegularExpression( '/pay the order again|return to the payment page/i', Messages::for_status( $status, false ), $status->name );
+		}
+		self::assertSame( Terms::shopperMessages()['expiredCheckAgain'], Messages::for_status( CustomerStatus::Expired, false ) );
 	}
 
 	public function test_connection_text_matches_the_core(): void {
@@ -189,6 +197,7 @@ final class MessagesTest extends TestCase {
 		self::assertSame( Terms::LAST_CONFIRMED, Messages::last_confirmed() );
 		self::assertSame( Terms::LAST_CONFIRMED_NOTICE, Messages::last_confirmed_notice() );
 		self::assertSame( CustomerMessages::STATUS_LAST_CONFIRMED, Messages::last_confirmed_payer() );
+		self::assertSame( Terms::FIGURE_NOT_CONFIRMED, Messages::figure_not_confirmed() );
 		self::assertSame( Terms::shopperMessages()['lastConfirmed'], Messages::last_confirmed_payer() );
 		self::assertSame(
 			array(

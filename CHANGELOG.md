@@ -8,6 +8,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ### Fixed
 
+- Core d46136f (still 0.3.1): Liddie not knowing the order's latest payment counts as a failed
+  read (last stored state, no payment step); a stored Partially paid stays Partially paid; the
+  order-received page never promises a step it does not show: without a payment link, Awaiting
+  payment, Partially paid, Expired and Cancelled read "... Please check again in a moment."
+  (`CustomerMessages::*_CHECK_AGAIN`), and a stored part payment shows its Remaining; order notes
+  and the order panel print "not confirmed" (`Terms::FIGURE_NOT_CONFIRMED`) instead of "?".
+
 - **Money safety:** when Liddie could not be read, the order-received page said the payment
   was "being confirmed" and still offered "Return to the payment page" / "Pay for this order",
   also for an order whose payment had already ended Underpaid, Expired or Cancelled. The page now

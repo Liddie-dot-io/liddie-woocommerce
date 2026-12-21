@@ -205,8 +205,10 @@ final class LastConfirmedTest extends IntegrationCase {
 		self::forget_throttle( $order );
 		[ $text, $heading ] = $this->visit( $order );
 
-		self::assertSame( Terms::STATUS_CONFIRMING, $heading, 'an open order reads Processing after a failed read (the core rule)' );
+		self::assertSame( Terms::STATUS_PARTIALLY_PAID, $heading, 'a stored part payment stays Partially paid after a failed read (the core rule)' );
 		self::assertStringContainsString( esc_html( CustomerMessages::STATUS_LAST_CONFIRMED ), $text );
+		self::assertStringContainsString( esc_html( CustomerMessages::STATUS_PARTIALLY_PAID_CHECK_AGAIN ), $text, 'the sentence promises no payment step' );
+		self::assertStringNotContainsString( 'Return to the payment page', $text );
 		self::assertStringNotContainsString( 'href=', $text, 'never a payment step after a failed read' );
 		self::assertStringContainsString( "<span class=\"liddie-return__label\">Received</span><span class=\"liddie-return__value\">0.2\u{00A0}LTC</span>", $text );
 		self::assertStringContainsString( "<span class=\"liddie-return__label\">Remaining</span><span class=\"liddie-return__value\">0.3\u{00A0}LTC</span>", $text );
@@ -234,6 +236,33 @@ final class LastConfirmedTest extends IntegrationCase {
 		self::assertSame( Terms::STATUS_EXPIRED, $heading );
 		self::assertStringContainsString( esc_html( CustomerMessages::STATUS_LAST_CONFIRMED ), $text );
 		self::assertStringNotContainsString( 'href=', $text );
+		self::assertStringContainsString( esc_html( CustomerMessages::STATUS_EXPIRED_CHECK_AGAIN ), $text );
+		self::assertStringNotContainsString( 'pay the order again', $text, 'no promise of a step the page does not show' );
+	}
+
+	public function test_a_payment_liddie_does_not_know_is_a_failed_read_with_the_stored_expiry(): void {
+		$order   = $this->order();
+		$payment = $this->payment_for( $order );
+		$this->api->settle(
+			$payment,
+			'EXPIRED',
+			array(
+				'amountPaid'      => 0,
+				'amountPaidExact' => '0',
+			)
+		);
+		self::forget_throttle( $order );
+		$this->visit( $order );
+
+		// The lie: Liddie now answers 404 for the order's latest payment.
+		$this->api->overrides[ 'GET /api/v1/payments/' . $payment ] = static fn (): array => RoutedTransport::json( 404, array( 'ok' => false, 'error' => array( 'code' => 'PAYMENT_NOT_FOUND', 'message' => 'Payment not found' ) ) );
+		self::forget_throttle( $order );
+		[ $text, $heading ] = $this->visit( $order );
+
+		self::assertSame( Terms::STATUS_EXPIRED, $heading );
+		self::assertStringContainsString( esc_html( CustomerMessages::STATUS_LAST_CONFIRMED ), $text );
+		self::assertStringContainsString( esc_html( CustomerMessages::STATUS_EXPIRED_CHECK_AGAIN ), $text );
+		self::assertStringNotContainsString( 'href=', $text, 'never a payment step when the latest payment is unknown' );
 	}
 
 	public function test_a_store_error_during_the_read_offers_no_payment_step(): void {

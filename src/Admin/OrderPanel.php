@@ -131,7 +131,8 @@ final class OrderPanel {
 			}
 		}
 		if ( '?' === $received ) {
-			self::row( Messages::received_label(), '?' );
+			// Unknown (an earlier read showed money, this one lost it): said so, never "?".
+			self::row( Messages::received_label(), Messages::figure_not_confirmed() );
 		} elseif ( '' !== $received ) {
 			$share = self::fiat_share( $received, $amount, $basis );
 			self::row( Messages::received_label(), $received . ' ' . $currency . ( null === $share ? '' : ' (' . self::about( $share, $unit ) . ')' ) );

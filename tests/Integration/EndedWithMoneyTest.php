@@ -153,7 +153,7 @@ final class EndedWithMoneyTest extends IntegrationCase {
 		$fresh = self::fresh( $order );
 		self::assertSame( 'on-hold', $fresh->get_status() );
 		self::assertFalse( $fresh->needs_payment() );
-		self::assertStringContainsString( sprintf( Terms::NOTE_UNDERPAID_ENDED, $payment, '0.5 LTC', '?', '?', Terms::STATUS_EXPIRED ), self::notes( $order ) );
+		self::assertStringContainsString( sprintf( Terms::NOTE_UNDERPAID_ENDED, $payment, '0.5 LTC', Terms::FIGURE_NOT_CONFIRMED, Terms::FIGURE_NOT_CONFIRMED, Terms::STATUS_EXPIRED ), self::notes( $order ) );
 		[ $text ] = $this->visit( $order );
 		self::assertStringContainsString( esc_html( CustomerMessages::STATUS_UNDERPAID ), $text );
 		self::assertStringNotContainsString( 'href=', $text );

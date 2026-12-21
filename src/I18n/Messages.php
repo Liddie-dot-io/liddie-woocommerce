@@ -221,8 +221,15 @@ final class Messages {
 	}
 
 	/**
-	 * The payer sentence above the status when Liddie could not be read just now
-	 * (CustomerMessages::STATUS_LAST_CONFIRMED); no payment step is offered with it.
+	 * Written in place of a figure no read confirmed (core Terms::FIGURE_NOT_CONFIRMED), never "?".
+	 */
+	public static function figure_not_confirmed(): string {
+		return __( 'not confirmed', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * The payer's notice above a status that comes from the stored state (core
+	 * CustomerMessages::STATUS_LAST_CONFIRMED).
 	 */
 	public static function last_confirmed_payer(): string {
 		return __( 'We could not check your payment just now. This is its last confirmed status.', 'liddie-for-woocommerce' );
@@ -324,9 +331,27 @@ final class Messages {
 	/**
 	 * What the payer sees on the order-received page.
 	 *
-	 * @param CustomerStatus $status Status from the core's return handler.
+	 * @param CustomerStatus $status          Status from the core's return handler.
+	 * @param bool           $payment_offered False when the page shows no payment step (after a
+	 *                                        failed read, or no link for another reason): the
+	 *                                        core's _CHECK_AGAIN sentences, which promise none
+	 *                                        (CustomerMessages::forStatus() $paymentOffered).
 	 */
-	public static function for_status( CustomerStatus $status ): string {
+	public static function for_status( CustomerStatus $status, bool $payment_offered = true ): string {
+		if ( ! $payment_offered ) {
+			switch ( $status ) {
+				case CustomerStatus::AwaitingPayment:
+					return __( 'We have not received your payment yet. If you already sent it, please check again in a moment.', 'liddie-for-woocommerce' );
+				case CustomerStatus::PartiallyPaid:
+					return __( 'Part of your payment was received, but the order total is not covered yet. Please check again in a moment before you send the remaining amount.', 'liddie-for-woocommerce' );
+				case CustomerStatus::Expired:
+					return __( 'The payment expired before it was completed. Please check again in a moment.', 'liddie-for-woocommerce' );
+				case CustomerStatus::Cancelled:
+					return __( 'The payment was cancelled. Please check again in a moment.', 'liddie-for-woocommerce' );
+				default:
+					break;
+			}
+		}
 		return match ( $status ) {
 			CustomerStatus::Paid => __( 'Thank you. Your payment was received and your order is confirmed.', 'liddie-for-woocommerce' ),
 			CustomerStatus::Processing => __( 'Your payment is being confirmed on the network. This page will update when it is complete.', 'liddie-for-woocommerce' ),

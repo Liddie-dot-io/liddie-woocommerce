@@ -201,7 +201,7 @@ final class ReturnPage {
 	/**
 	 * The last confirmed figures to show with a status, each with its coin symbol: Requested and
 	 * Received when known (an unknown figure is left out, never guessed), and Remaining only
-	 * while the payment is still open. A payment that ended or is held (Underpaid, Under review,
+	 * while the payment is still open (Processing, or a stored Partially paid). A payment that ended or is held (Underpaid, Under review,
 	 * Expired, Cancelled) shows no Remaining: the payer must not send more to it.
 	 *
 	 * @param PaymentSnapshot|null $snapshot Last confirmed state, null when none was stored.
@@ -221,7 +221,7 @@ final class ReturnPage {
 			$figures[] = array( Messages::received_label(), $snapshot->received . $symbol );
 		}
 		$remaining = $snapshot->remaining();
-		if ( CustomerStatus::Processing === $status && null !== $remaining && Decimal::isPositive( $remaining ) && null !== $snapshot->received && Decimal::isPositive( $snapshot->received ) ) {
+		if ( in_array( $status, array( CustomerStatus::Processing, CustomerStatus::PartiallyPaid ), true ) && null !== $remaining && Decimal::isPositive( $remaining ) && null !== $snapshot->received && Decimal::isPositive( $snapshot->received ) ) {
 			$figures[] = array( Messages::remaining_label(), $remaining . $symbol );
 		}
 		return $figures;
@@ -411,7 +411,7 @@ final class ReturnPage {
 			// confirmed figures and never a payment step.
 			$message = CustomerStatus::Processing === $status
 				? self::processing_text( self::CHECKING, self::$reloading[ $order_id ] ?? self::should_refresh( self::CHECKING, self::refreshes_done( $order_id ) ) )
-				: Messages::for_status( $status );
+				: Messages::for_status( $status, false );
 			return self::render( $message, self::$stored[ $order_id ], '', '', Messages::last_confirmed_payer() );
 		}
 		if ( CustomerStatus::Unknown === $status && null !== $refusal ) {
@@ -421,16 +421,17 @@ final class ReturnPage {
 			return self::render( Messages::for_status( $status ), self::$received[ $order_id ] ?? array(), '', '' );
 		}
 		if ( CustomerStatus::Processing !== $status ) {
-			return self::render( Messages::for_status( $status ), array(), $pay_url, __( 'Pay for this order', 'liddie-for-woocommerce' ) );
+			// The sentence promises a new payment only when the link is shown.
+			return self::render( Messages::for_status( $status, '' !== $pay_url ), array(), $pay_url, __( 'Pay for this order', 'liddie-for-woocommerce' ) );
 		}
 		$stage  = self::$stages[ $order_id ] ?? self::CHECKING;
 		$action = in_array( $stage, array( self::AWAITING, self::PARTIAL ), true ) ? $pay_url : '';
 		$label  = __( 'Return to the payment page', 'liddie-for-woocommerce' );
 		if ( self::PARTIAL === $stage ) {
 			$remaining = self::$remaining[ $order_id ] ?? null;
-			return self::render( Messages::for_status( CustomerStatus::PartiallyPaid ), null === $remaining ? array() : self::partial_figures( $remaining ), $action, $label );
+			return self::render( Messages::for_status( CustomerStatus::PartiallyPaid, '' !== $action ), null === $remaining ? array() : self::partial_figures( $remaining ), $action, $label );
 		}
-		return self::render( self::processing_text( $stage, self::$reloading[ $order_id ] ?? self::should_refresh( $stage, self::refreshes_done( $order_id ) ) ), array(), $action, $label );
+		return self::render( self::processing_text( $stage, self::$reloading[ $order_id ] ?? self::should_refresh( $stage, self::refreshes_done( $order_id ) ), '' !== $action ), array(), $action, $label );
 	}
 
 	/**
@@ -572,13 +573,15 @@ final class ReturnPage {
 	/**
 	 * What the payer reads while the order is not paid yet.
 	 *
-	 * @param string $stage      AWAITING, PARTIAL, CONFIRMING or CHECKING.
-	 * @param bool   $refreshing Whether the page will reload itself.
+	 * @param string $stage           AWAITING, PARTIAL, CONFIRMING or CHECKING.
+	 * @param bool   $refreshing      Whether the page will reload itself.
+	 * @param bool   $payment_offered Whether the page shows the link to the payment page (the
+	 *                                awaiting and partial sentences promise it only then).
 	 */
-	public static function processing_text( string $stage, bool $refreshing ): string {
+	public static function processing_text( string $stage, bool $refreshing, bool $payment_offered = true ): string {
 		return match ( $stage ) {
-			self::AWAITING => Messages::for_status( CustomerStatus::AwaitingPayment ),
-			self::PARTIAL => Messages::for_status( CustomerStatus::PartiallyPaid ),
+			self::AWAITING => Messages::for_status( CustomerStatus::AwaitingPayment, $payment_offered ),
+			self::PARTIAL => Messages::for_status( CustomerStatus::PartiallyPaid, $payment_offered ),
 			self::CONFIRMING => $refreshing
 				? Messages::for_status( CustomerStatus::Processing )
 				: __( 'Your payment is being confirmed on the network. This can take a while; you will receive an email when your order is confirmed.', 'liddie-for-woocommerce' ),
