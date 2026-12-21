@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Liddie-dot-io/liddie-woocommerce/main/assets/social-preview.png" alt="Liddie x WooCommerce: accept crypto payments in your WooCommerce store" width="640">
+</p>
+
 # Liddie Crypto Payments for WooCommerce
 
 Accept Bitcoin, stablecoins and other cryptocurrencies in WooCommerce with
