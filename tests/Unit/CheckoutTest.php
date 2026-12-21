@@ -94,6 +94,42 @@ final class CheckoutTest extends TestCase {
 	}
 
 	/**
+	 * Queues the list as Liddie answers min-orders?fiat=EUR since 2026-12-20: every row also
+	 * states minimumAmount, the exact floor the payment request enforces in EUR.
+	 *
+	 * @param array<string, array{0: int|float, 1: int|float}> $minimums Ticker => [EUR minimum, USD minimum].
+	 */
+	private static function publish_in_eur( array $minimums ): void {
+		$rows = array();
+		foreach ( $minimums as $ticker => [ $eur, $usd ] ) {
+			$rows[] = array(
+				'currency'        => $ticker,
+				'minAmountUsd'    => $usd,
+				'feeBps'          => 40,
+				'minimumAmount'   => $eur,
+				'minimumCurrency' => 'EUR',
+				'minimumUsd'      => $usd,
+			);
+		}
+		Wp::$http_answers[] = array(
+			'response' => array( 'code' => 200 ),
+			'body'     => (string) json_encode( array( 'ok' => true, 'data' => $rows ) ),
+		);
+	}
+
+	/** The live sandbox ?fiat=EUR list (2026-12-20). */
+	private static function publish_sandbox_in_eur(): void {
+		self::publish_in_eur(
+			array(
+				'BTC'        => array( 23, 25 ),
+				'USDT_TRC20' => array( 23, 25 ),
+				'LTC'        => array( 4.6, 5 ),
+				'ETH'        => array( 9.2, 10 ),
+			)
+		);
+	}
+
+	/**
 	 * The hint of one accepted coin for a total, read through the checkout path.
 	 */
 	private static function hint_for( string $ticker, string $total ): \LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\MinimumHint {
@@ -122,12 +158,55 @@ final class CheckoutTest extends TestCase {
 
 		self::assertCount( 3, $choices );
 		self::assertCount( 1, Wp::$http_requests, 'one read for every coin, then the cache' );
-		self::assertStringEndsWith( '/api/v1/min-orders', Wp::$http_requests[0]['url'] );
+		self::assertStringEndsWith( '/api/v1/min-orders?fiat=EUR', Wp::$http_requests[0]['url'], 'the list is read in the store currency' );
 		$headers = Wp::$http_requests[0]['args']['headers'] ?? array();
 		self::assertIsArray( $headers );
 		self::assertArrayNotHasKey( 'Authorization', $headers );
 		self::assertArrayNotHasKey( 'X-API-Key', $headers );
 		self::assertStringNotContainsString( 'lid_test_', (string) json_encode( Wp::$http_requests ) );
+	}
+
+	public function test_a_eur_store_disables_a_coin_below_the_eur_minimum_liddie_states_in_the_list(): void {
+		self::accept( 'LTC', 'BTC', 'ETH' );
+		self::publish_sandbox_in_eur();
+
+		$btc = self::hint_for( 'BTC', '8.00' );
+		self::assertTrue( $btc->isDisabled(), 'the exact EUR floor needs no band and no earlier refusal' );
+		self::assertSame( 'Minimum 23.00 EUR', CurrencyPicker::hint_text( $btc ) );
+		self::assertStringNotContainsString( 'USD', (string) CurrencyPicker::hint_text( $btc ) );
+		self::assertSame( 'Minimum 9.20 EUR', CurrencyPicker::hint_text( self::hint_for( 'ETH', '8.00' ) ) );
+		self::assertFalse( self::hint_for( 'LTC', '8.00' )->isDisabled() );
+		self::assertTrue( self::hint_for( 'BTC', '22.99' )->isDisabled(), 'one cent below the stated floor is below' );
+		self::assertFalse( self::hint_for( 'BTC', '23.00' )->isDisabled(), 'the stated floor itself passes, like the API' );
+		self::assertCount( 1, Wp::$http_requests );
+		self::assertStringEndsWith( '/api/v1/min-orders?fiat=EUR', Wp::$http_requests[0]['url'] );
+	}
+
+	public function test_every_coin_below_the_stated_eur_minimums_names_the_lowest_eur_figure(): void {
+		self::accept( 'LTC', 'BTC', 'ETH' );
+		self::publish_sandbox_in_eur();
+		Wp::$cart_total = 3.0;
+
+		self::assertSame( sprintf( CustomerMessages::BELOW_MINIMUM_ANY_COIN_WITH_FIGURE, '4.60', 'EUR' ), CurrencyPicker::nothing_payable_message() );
+	}
+
+	public function test_the_scheduled_refresh_warms_the_list_of_the_store_currency(): void {
+		self::accept( 'LTC', 'BTC' );
+		self::publish_sandbox_in_eur();
+
+		Minimums::refresh();
+		self::assertCount( 1, Wp::$http_requests );
+		self::assertStringEndsWith( '/api/v1/min-orders?fiat=EUR', Wp::$http_requests[0]['url'] );
+		self::assertSame( 'Minimum 23.00 EUR', CurrencyPicker::hint_text( self::hint_for( 'BTC', '8.00' ) ) );
+		self::assertCount( 1, Wp::$http_requests, 'the checkout reads the list the refresh warmed, without a request' );
+	}
+
+	public function test_the_scheduled_refresh_of_a_usd_store_reads_the_usd_list(): void {
+		Wp::$options['woocommerce_currency'] = 'USD';
+		self::publish_sandbox();
+
+		Minimums::refresh();
+		self::assertStringEndsWith( '/api/v1/min-orders?fiat=USD', Wp::$http_requests[0]['url'] ?? '' );
 	}
 
 	public function test_a_usd_store_disables_a_coin_below_its_published_minimum_before_the_click(): void {

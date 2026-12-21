@@ -28,8 +28,9 @@ defined( 'ABSPATH' ) || exit;
  *
  * The scheduled reconcile refreshes the list (refresh()), so a checkout render normally reads
  * only the cache; with a cold cache the render makes that one request with the core's short
- * timeout. The currency rules (USD list, EUR figures only from what Liddie stated in a coded
- * refusal, the 0.8 to 1.6 band otherwise) are the core's, not this plugin's.
+ * timeout. The list is read in the store currency (min-orders?fiat=USD|EUR), whose exact
+ * minimumAmount is the floor Liddie enforces; the currency rules (that figure when Liddie
+ * states it, otherwise the USD list with the 0.8 to 1.6 band) are the core's, not this plugin's.
  *
  * The minimums only drive what the checkout shows. A minimum that cannot be read never hides
  * or disables a coin, and Liddie's answer to the payment request stays the final word.
@@ -99,10 +100,14 @@ final class Minimums {
 	}
 
 	/**
-	 * Reads the list now and keeps it in the cache (scheduled task). Never throws.
+	 * Reads the list in the store currency now and keeps it in the cache (scheduled task), so
+	 * the checkout, which asks for that same currency's list, reads only the cache. Never throws.
+	 *
+	 * @param string|null $currency ISO store currency; the WooCommerce store currency by default.
 	 */
-	public static function refresh(): void {
-		self::service( self::REFRESH_TIMEOUT_SECONDS )->refresh();
+	public static function refresh( ?string $currency = null ): void {
+		$currency ??= function_exists( 'get_woocommerce_currency' ) ? (string) get_woocommerce_currency() : null;
+		self::service( self::REFRESH_TIMEOUT_SECONDS )->refresh( $currency );
 	}
 
 	/**

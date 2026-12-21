@@ -116,7 +116,7 @@ WooCommerce > Status > Logs, source `liddie-for-woocommerce`. Turn on "Debug log
 * When Liddie cannot be reached, the return page shows the last confirmed status and amounts and offers no payment step; the order panel says so and shows the last confirmed amounts.
 * The order panel and the admin notice use the shared term "Under review"; a paid order no longer shows its payment id twice.
 * The return page of a partly paid order never lowers the received amount after a stale read, so the remaining amount is never overstated, and a payment that took money never shows "Received 0".
-* Below the minimum in a EUR store the checkout quotes Liddie's own USD minimum when no EUR figure is known yet, never a converted one.
+* The checkout reads Liddie's minimums in the store currency: in a EUR store a coin below its minimum is disabled and quoted with the exact EUR figure Liddie states ("Minimum 23.00 EUR"); without one it quotes Liddie's own USD minimum, never a converted figure.
 * The scheduled payment check reaches every awaiting order within a bounded number of runs, also in stores with more than 200 recent orders.
 * The order panel of an unpaid order held for review reads "Under review" instead of "Paid".
 

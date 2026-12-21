@@ -112,8 +112,36 @@ final class RegressionTest extends IntegrationCase {
 		self::assertTrue( $hints['USDT_TRC20']->isDisabled() );
 		self::assertNull( $hints['BTC']->amount, 'a coin the list does not publish has no minimum' );
 		self::assertSame( array( '/api/v1/min-orders' ), array_column( $this->api->requests, 'path' ) );
+		self::assertSame( array( 'fiat=USD' ), array_column( $this->api->requests, 'query' ), 'the list is read in the order currency' );
 		Minimums::service()->assessAll( array( 'LTC', 'USDT_TRC20', 'BTC' ), 'USD', '10.00' );
 		self::assertCount( 1, $this->api->requests, 'warm: no request at all' );
+	}
+
+	public function test_a_eur_store_reads_the_minimums_liddie_states_in_eur(): void {
+		GatewayOptions::save_store_id( 'st-' . bin2hex( random_bytes( 12 ) ) ); // A cache nobody filled yet.
+		$this->api->eur_minimums = array(
+			'LTC'        => '4.6',
+			'USDT_TRC20' => '23',
+		);
+
+		$hints = Minimums::service()->assessAll( array( 'LTC', 'USDT_TRC20' ), 'EUR', '8.00' );
+
+		self::assertTrue( $hints['USDT_TRC20']->isDisabled(), 'the stated EUR floor needs no band' );
+		self::assertSame( '23.00', $hints['USDT_TRC20']->amount );
+		self::assertSame( 'EUR', $hints['USDT_TRC20']->currency );
+		self::assertFalse( $hints['LTC']->isDisabled() );
+		self::assertFalse( Minimums::service()->assess( 'USDT_TRC20', 'EUR', '23.00' )->isDisabled(), 'the stated floor itself passes' );
+		self::assertSame( array( 'fiat=EUR' ), array_column( $this->api->requests, 'query' ) );
+	}
+
+	public function test_the_scheduled_refresh_reads_the_list_in_the_store_currency(): void {
+		GatewayOptions::save_store_id( 'st-' . bin2hex( random_bytes( 12 ) ) );
+
+		Minimums::refresh( 'EUR' );
+		Minimums::service()->assessAll( array( 'LTC' ), 'EUR', '8.00' );
+
+		self::assertSame( array( '/api/v1/min-orders' ), array_column( $this->api->requests, 'path' ), 'the checkout reads the list the refresh warmed' );
+		self::assertSame( array( 'fiat=EUR' ), array_column( $this->api->requests, 'query' ) );
 	}
 
 	public function test_woocommerce_does_not_cancel_a_liddie_order_whose_payment_can_still_settle(): void {

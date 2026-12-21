@@ -8,6 +8,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 
 ### Fixed
 
+- Core b46ce25 bundle (still 0.3.1): core eac219c and b46ce25. The minimums list is read in the
+  store currency (`GET /api/v1/min-orders?fiat=USD|EUR`); a row's `minimumAmount` is the exact
+  floor Liddie enforces, so in a EUR store a coin below it is disabled before the click and
+  quoted with the exact EUR figure ("Minimum 23.00 EUR") instead of a USD figure or the 0.8 to
+  1.6 band. The scheduled refresh (`Minimums::refresh()`) warms the list of the store currency,
+  the one the checkout reads. A list in the older shape keeps the earlier behaviour. A refusal
+  is never quoted with a figure its own refused total meets.
 - Core b705eac bundle (still 0.3.1): core 802131a, d4b83e4 and b705eac.
 - **Money safety:** the order-received page of a partly paid order printed the raw figures of
   the latest read, so two reads of 0.3 then a stale 0.1 showed Received 0.1 / Remaining 0.4 and

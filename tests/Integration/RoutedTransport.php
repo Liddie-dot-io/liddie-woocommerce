@@ -22,7 +22,7 @@ final class RoutedTransport implements Transport {
 	/** @var array<string, array<string, mixed>> Payments by id. */
 	public array $payments = array();
 
-	/** @var list<array{method: string, path: string, body: ?string}> */
+	/** @var list<array{method: string, path: string, query: string, body: ?string}> */
 	public array $requests = array();
 
 	/** @var array<string, \Closure(string, ?string): (array{0: int, 1: string})> Overrides by "METHOD /path". */
@@ -33,6 +33,14 @@ final class RoutedTransport implements Transport {
 		'LTC'        => '5',
 		'USDT_TRC20' => '25',
 	);
+
+	/**
+	 * Minimum order in EUR per ticker that min-orders?fiat=EUR states as minimumAmount (the
+	 * answer since 2026-12-20). Empty: the list has the older shape, USD figures only.
+	 *
+	 * @var array<string, string>
+	 */
+	public array $eur_minimums = array();
 
 	/**
 	 * The coded refusal the sandbox answers below the minimum (recorded 2026-12-17 for
@@ -63,7 +71,8 @@ final class RoutedTransport implements Transport {
 
 	public function send( string $method, string $url, #[\SensitiveParameter] array $headers, ?string $body, float $timeout_seconds ): array {
 		$path             = (string) parse_url( $url, PHP_URL_PATH );
-		$this->requests[] = array( 'method' => $method, 'path' => $path, 'body' => $body );
+		$query            = (string) parse_url( $url, PHP_URL_QUERY );
+		$this->requests[] = array( 'method' => $method, 'path' => $path, 'query' => $query, 'body' => $body );
 		$route            = $method . ' ' . $path;
 		if ( isset( $this->overrides[ $route ] ) ) {
 			return ( $this->overrides[ $route ] )( $path, $body );
@@ -88,8 +97,17 @@ final class RoutedTransport implements Transport {
 		}
 		if ( 'GET' === $method && '/api/v1/min-orders' === $path ) {
 			$rows = array();
+			$stated = 'fiat=EUR' === $query;
 			foreach ( $this->minimums as $ticker => $usd ) {
-				$rows[] = array( 'currency' => $ticker, 'minAmountUsd' => (float) $usd );
+				$row = array( 'currency' => $ticker, 'minAmountUsd' => (float) $usd );
+				if ( $stated && isset( $this->eur_minimums[ $ticker ] ) ) {
+					$row += array(
+						'minimumAmount'   => (float) $this->eur_minimums[ $ticker ],
+						'minimumCurrency' => 'EUR',
+						'minimumUsd'      => (float) $usd,
+					);
+				}
+				$rows[] = $row;
 			}
 			return self::json( 200, array( 'ok' => true, 'data' => $rows ) );
 		}
