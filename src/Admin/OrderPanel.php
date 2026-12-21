@@ -17,13 +17,15 @@ use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Store\OrderRepository;
 use LiddieWooCommerce\Vendor\Liddie\LiddieClient;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\PaymentSnapshot;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\Decimal;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Shows the payment id(s), the last Liddie status read, the amounts and the review flag,
- * and adds two order actions: "Check the Liddie payment now" (the same read-back as the
+ * Shows the payment id(s), the last Liddie status read, the amounts and the review flag
+ * (after a failed read: the last confirmed status and figures the core stored, said to be
+ * such), and adds two order actions: "Check the Liddie payment now" (the same read-back as the
  * return page) and "Mark the Liddie review as done". Works with HPOS and posts storage.
  */
 final class OrderPanel {
@@ -74,23 +76,39 @@ final class OrderPanel {
 		$received   = OrderRepository::meta_string( $order, OrderRepository::META_AMOUNT_PAID );
 		$currency   = OrderRepository::meta_string( $order, OrderRepository::META_CURRENCY );
 		$ended      = self::ended_with_money( $order );
-		if ( $ended && ( ! Decimal::isPlainDecimal( $received ) || ! Decimal::isPositive( $received ) ) ) {
+		$failed_at  = OrderRepository::read_failed_at( $order );
+		// The last read failed (or left no figures): show the last CONFIRMED status and figures
+		// the core stored, said to be such, instead of figures that may be older or missing.
+		$snapshot = array() !== $ids && ( null !== $failed_at || '' === $amount ) ? self::last_confirmed( $order ) : null;
+		if ( null !== $snapshot ) {
+			$amount   = $snapshot->requested ?? '';
+			$received = $snapshot->received ?? '?';
+			$currency = $snapshot->coin ?? '';
+		} elseif ( $ended && ( ! Decimal::isPlainDecimal( $received ) || ! Decimal::isPositive( $received ) ) ) {
 			// An earlier read showed money; this one lost it (stale "0" or missing): unknown.
 			$received = '?';
 		}
 
 		echo '<div class="liddie-order-panel">';
 		if ( OrderRepository::needs_review( $order ) ) {
-			echo '<p class="liddie-order-panel__review">' . esc_html__( 'Needs review: read the order notes, then use the order action "Mark the Liddie review as done".', 'liddie-for-woocommerce' ) . '</p>';
+			echo '<p class="liddie-order-panel__review">' . esc_html( Messages::review_label() . ': ' . __( 'read the order notes, then use the order action "Mark the Liddie review as done".', 'liddie-for-woocommerce' ) ) . '</p>';
 		}
 		if ( array() === $ids ) {
 			echo '<p>' . esc_html__( 'No Liddie payment was created for this order yet.', 'liddie-for-woocommerce' ) . '</p></div>';
 			return;
 		}
+		if ( null !== $snapshot && null !== $failed_at ) {
+			echo '<p class="liddie-order-panel__stale">' . esc_html( Messages::last_confirmed_notice() ) . '</p>';
+		}
 		echo '<dl class="liddie-order-panel__list">';
-		self::row( __( 'Status', 'liddie-for-woocommerce' ), self::status_text( $status, $ended ) );
+		self::row( __( 'Status', 'liddie-for-woocommerce' ), null === $snapshot ? self::status_text( $status, $ended ) : Messages::status_label( $snapshot->status ) );
+		if ( null !== $snapshot ) {
+			$date = get_option( 'date_format' );
+			$time = get_option( 'time_format' );
+			self::row( Messages::last_confirmed(), (string) wp_date( ( is_string( $date ) && '' !== $date ? $date : 'Y-m-d' ) . ' ' . ( is_string( $time ) && '' !== $time ? $time : 'H:i' ), $snapshot->recordedAt ) );
+		}
 		if ( '' !== $currency ) {
-			self::row( __( 'Coin', 'liddie-for-woocommerce' ), Currencies::label( $currency ) );
+			self::row( Messages::coin(), Currencies::label( $currency ) );
 		}
 		$order_total = OrderRepository::plain_total( $order );
 		$invoiced    = self::invoiced_fiat( $order );
@@ -125,7 +143,8 @@ final class OrderPanel {
 		}
 		$latest = (string) end( $ids );
 		echo '<dt>' . esc_html__( 'Payment id', 'liddie-for-woocommerce' ) . '</dt><dd><a href="' . esc_url( self::dashboard_url( $latest ) ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( $latest ) . '</a></dd>';
-		if ( null !== $paid_by ) {
+		if ( null !== $paid_by && strtolower( $paid_by ) !== strtolower( $latest ) ) {
+			// Only when another payment than the one above paid the order: never the same id twice.
 			self::row( __( 'Paid by', 'liddie-for-woocommerce' ), $paid_by );
 		}
 		if ( count( $ids ) > 1 ) {
@@ -161,6 +180,21 @@ final class OrderPanel {
 		} catch ( \Throwable $e ) {
 			CoreFactory::logger()->log( 'error', 'Order panel: could not read whether the payment received money', array( 'exception' => $e::class ) );
 			return false;
+		}
+	}
+
+	/**
+	 * The last confirmed state of the order's latest payment, from the core (display only), or
+	 * null when none is stored or it cannot be read (logged).
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	private static function last_confirmed( \WC_Order $order ): ?PaymentSnapshot {
+		try {
+			return CoreFactory::core()->lastConfirmedPayment( (string) $order->get_id() );
+		} catch ( \Throwable $e ) {
+			CoreFactory::logger()->log( 'warning', 'Order panel: could not read the last confirmed Liddie payment state', array( 'exception' => $e::class ) );
+			return null;
 		}
 	}
 
@@ -270,15 +304,18 @@ final class OrderPanel {
 		if ( ! current_user_can( 'edit_shop_orders' ) ) {
 			return;
 		}
-		$status = CoreFactory::core()->returnHandler()->handle( (string) $order->get_id() );
-		$order->add_order_note(
-			sprintf(
-				/* translators: 1: name of the shop manager; 2: status word, for example Paid or Confirming */
-				__( 'Liddie payment checked by %1$s: %2$s.', 'liddie-for-woocommerce' ),
-				wp_get_current_user()->display_name,
-				Messages::status_label( $status )
-			)
+		$view = CoreFactory::core()->returnHandler()->view( (string) $order->get_id() );
+		if ( $view->readFailed ) {
+			$fresh = wc_get_order( $order->get_id() );
+			OrderRepository::remember_read_failed( $fresh instanceof \WC_Order ? $fresh : $order, time() );
+		}
+		$note = sprintf(
+			/* translators: 1: name of the shop manager; 2: status word, for example Paid or Confirming */
+			__( 'Liddie payment checked by %1$s: %2$s.', 'liddie-for-woocommerce' ),
+			wp_get_current_user()->display_name,
+			Messages::status_label( $view->status )
 		);
+		$order->add_order_note( $view->readFailed ? $note . ' ' . Messages::last_confirmed_notice() : $note );
 	}
 
 	/**

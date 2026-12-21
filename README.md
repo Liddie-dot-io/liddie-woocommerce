@@ -42,7 +42,7 @@ shows a notice.
   metadata, the order's reference, currency and total, and be one of the payments the order
   created. Anything else holds the order for review (on-hold) instead of fulfilling it.
 - **Money received is never asked for again.** A payment that expired, was cancelled or failed
-  after part of the amount arrived is held as Underpaid (on-hold, "Needs review", an order note
+  after part of the amount arrived is held as Underpaid (on-hold, "Under review", an order note
   with Requested / Received / Remaining), never treated as a clean expiry. A read that later
   shows "0" or no amount counts as unknown: the first read that showed money leaves a durable
   marker (in the plugin's events table and on the order, `_liddie_received`). From then on
@@ -124,7 +124,7 @@ note.
 | "The request was stopped by the network protection in front of Liddie" | An edge challenge (HTTP 403 page from the network protection, not a Liddie answer). Wait a few minutes and retry. If it persists, contact Liddie support with your server's public IP. Webhooks that hit it answer 503 so Liddie retries; the scheduled check also retries. |
 | Payment method missing at checkout | Gateway disabled, key or secret missing, or the store currency is not USD or EUR. Run Test connection. |
 | "This payment method is not available right now" at checkout | Often a display-currency conflict (the settings page shows a notice). Set the store currency to the Liddie display currency. |
-| Order stays on hold with "needs review" | The payment did not match the order (amount, currency, reference or store). Read the order notes, compare with the Liddie dashboard, then use the order action "Mark the Liddie review as done". |
+| Order stays on hold, panel "Under review" | The payment did not match the order (amount, currency, reference or store). Read the order notes, compare with the Liddie dashboard, then use the order action "Mark the Liddie review as done". |
 | Order on hold, panel status "Underpaid (Expired)" | The payment ended after part of the amount arrived. Contact the payer: refund the received amount from the Liddie dashboard or agree on the rest, then use "Mark the Liddie review as done". The payer is not offered a new payment for this order. |
 | Order stays pending after paying | The payment is still confirming on the network. The return page refreshes by itself; the scheduled check also runs every 10 minutes (`wp liddie reconcile` runs it now). |
 | Webhook answers 401 | Wrong signing secret, or the server clock is more than 5 minutes off. |

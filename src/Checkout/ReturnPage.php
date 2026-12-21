@@ -15,7 +15,9 @@ use Liddie\WooCommerce\Plugin;
 use Liddie\WooCommerce\Store\OrderRepository;
 use Liddie\WooCommerce\Store\RefusalRecord;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\PaymentSnapshot;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ReturnView;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Support\Decimal;
 
 defined( 'ABSPATH' ) || exit;
@@ -25,6 +27,11 @@ defined( 'ABSPATH' ) || exit;
  * is read back from Liddie and applied through the same path as the webhook, so a lost
  * webhook never leaves a paid order pending. The visitor must present the order key
  * (WooCommerce's own proof of ownership); the query string is trusted for nothing else.
+ *
+ * When Liddie cannot be read, the page shows the last STORED state the core returns
+ * (ReturnHandler::view(): an ended or held payment as such, an open order as Confirming),
+ * says so (CustomerMessages::STATUS_LAST_CONFIRMED) with the last confirmed figures, and
+ * offers no payment step: every payment link is gated on ReturnView::mayOfferPayment().
  */
 final class ReturnPage {
 
@@ -97,6 +104,17 @@ final class ReturnPage {
 	private static array $received = array();
 
 	/**
+	 * Orders whose status this request comes from the last stored state (Liddie could not be
+	 * read), with the last confirmed figures to show, by order id.
+	 *
+	 * @var array<int, list<array{0: string, 1: string}>>
+	 */
+	private static array $stored = array();
+
+	/** Prefix of a throttled answer that came from the stored state (a failed read). */
+	private const STORED_PREFIX = 'stored:';
+
+	/**
 	 * Registers the hooks.
 	 */
 	public static function register(): void {
@@ -123,20 +141,33 @@ final class ReturnPage {
 		if ( ! $order instanceof \WC_Order || Plugin::GATEWAY_ID !== $order->get_payment_method() || '' === $key || ! hash_equals( $order->get_order_key(), $key ) ) {
 			return;
 		}
-		$status = self::status_for( $order );
+		$view   = self::view_for( $order );
+		$status = $view->status;
 		$fresh  = wc_get_order( $order_id );
 		$fresh  = $fresh instanceof \WC_Order ? $fresh : $order;
 		// A payment that ended after money arrived is never a clean end, whatever this read
 		// said (a throttled repeat, a later clean payment, a stale "0"): the payer reads
 		// Underpaid and is never offered a new payment for the full total. Null: the markers
-		// could not be read, so no payment link is offered either.
+		// could not be read, so no payment link is offered either. Only ever towards Underpaid:
+		// a stored Underpaid is never turned into a generic Under review here.
 		$ended = self::ended_with_money( $fresh );
 		if ( true === $ended && ! in_array( $status, array( CustomerStatus::Paid, CustomerStatus::UnderReview ), true ) ) {
 			$status = CustomerStatus::Underpaid;
 		}
+		// Only a live read of a status the payer can act on may offer a payment step.
+		$may_pay = $view->mayOfferPayment() && $status === $view->status;
+		if ( $view->readFailed ) {
+			self::$statuses[ $order_id ] = $status;
+			self::$stored[ $order_id ]   = self::last_confirmed_figures( $view->lastConfirmed, $status );
+			if ( CustomerStatus::Processing === $status ) {
+				// An open order: the page keeps reloading (each reload tries to read Liddie again).
+				self::$stages[ $order_id ] = self::CHECKING;
+			}
+			return;
+		}
 		if ( CustomerStatus::Underpaid === $status ) {
 			self::$statuses[ $order_id ] = $status;
-			self::$received[ $order_id ] = self::received_figure( $fresh );
+			self::$received[ $order_id ] = null === $view->lastConfirmed ? self::received_figure( $fresh ) : self::last_confirmed_figures( $view->lastConfirmed, $status );
 			return;
 		}
 		// The core tells "nothing received" and "part received" apart; this page words every
@@ -152,10 +183,10 @@ final class ReturnPage {
 		if ( null !== $stage ) {
 			self::$stages[ $order_id ]    = $stage;
 			self::$remaining[ $order_id ] = self::remaining_text( $fresh );
-			if ( false === $ended ) {
+			if ( false === $ended && $may_pay ) {
 				self::$pay_urls[ $order_id ] = $fresh->get_checkout_payment_url();
 			}
-		} elseif ( false === $ended && in_array( $status, array( CustomerStatus::Expired, CustomerStatus::Cancelled ), true ) && $fresh->needs_payment() ) {
+		} elseif ( false === $ended && $may_pay && in_array( $status, array( CustomerStatus::Expired, CustomerStatus::Cancelled ), true ) && $fresh->needs_payment() ) {
 			self::$pay_urls[ $order_id ] = $fresh->get_checkout_payment_url();
 		} elseif ( CustomerStatus::Unknown === $status && $fresh->needs_payment() ) {
 			// No payment exists because Liddie refused the total as below the minimum: say so
@@ -165,6 +196,35 @@ final class ReturnPage {
 				self::$refusals[ $order_id ] = $refusal;
 			}
 		}
+	}
+
+	/**
+	 * The last confirmed figures to show with a status, each with its coin symbol: Requested and
+	 * Received when known (an unknown figure is left out, never guessed), and Remaining only
+	 * while the payment is still open. A payment that ended or is held (Underpaid, Under review,
+	 * Expired, Cancelled) shows no Remaining: the payer must not send more to it.
+	 *
+	 * @param PaymentSnapshot|null $snapshot Last confirmed state, null when none was stored.
+	 * @param CustomerStatus       $status   Status the page shows.
+	 * @return list<array{0: string, 1: string}>
+	 */
+	public static function last_confirmed_figures( ?PaymentSnapshot $snapshot, CustomerStatus $status ): array {
+		if ( null === $snapshot ) {
+			return array();
+		}
+		$symbol  = null === $snapshot->coin ? '' : ' ' . Terms::symbol( $snapshot->coin );
+		$figures = array();
+		if ( null !== $snapshot->requested ) {
+			$figures[] = array( Messages::requested_label(), $snapshot->requested . $symbol );
+		}
+		if ( null !== $snapshot->received ) {
+			$figures[] = array( Messages::received_label(), $snapshot->received . $symbol );
+		}
+		$remaining = $snapshot->remaining();
+		if ( CustomerStatus::Processing === $status && null !== $remaining && Decimal::isPositive( $remaining ) && null !== $snapshot->received && Decimal::isPositive( $snapshot->received ) ) {
+			$figures[] = array( Messages::remaining_label(), $remaining . $symbol );
+		}
+		return $figures;
 	}
 
 	/**
@@ -247,25 +307,42 @@ final class ReturnPage {
 	}
 
 	/**
-	 * The status for an owned order, reading Liddie at most every few seconds while unpaid;
-	 * a visit inside that window repeats the last answer.
+	 * The status for an owned order (view_for()->status).
 	 *
 	 * @param \WC_Order $order Order whose key was verified.
 	 */
 	public static function status_for( \WC_Order $order ): CustomerStatus {
+		return self::view_for( $order )->status;
+	}
+
+	/**
+	 * What the page shows for an owned order, reading Liddie at most every few seconds while
+	 * unpaid; a visit inside that window repeats the last answer (also whether it came from the
+	 * stored state). A failed read is remembered on the order for the admin panel.
+	 *
+	 * @param \WC_Order $order Order whose key was verified.
+	 */
+	public static function view_for( \WC_Order $order ): ReturnView {
 		$throttle_key = 'liddie_wc_return_' . $order->get_id();
 		$last         = $order->is_paid() ? false : get_transient( $throttle_key );
 		if ( false !== $last ) {
 			// A reload within seconds repeats the last answer (an expired payment stays
 			// "Expired"); a read still in flight or an unreadable value stays cautious.
-			return is_string( $last ) ? ( CustomerStatus::tryFrom( $last ) ?? CustomerStatus::Processing ) : CustomerStatus::Processing;
+			$value  = is_string( $last ) ? $last : '';
+			$stored = str_starts_with( $value, self::STORED_PREFIX );
+			$status = CustomerStatus::tryFrom( $stored ? substr( $value, strlen( self::STORED_PREFIX ) ) : $value );
+			if ( null === $status ) {
+				return new ReturnView( CustomerStatus::Processing, false, null );
+			}
+			return new ReturnView( $status, $stored, self::last_confirmed( $order ) );
 		}
 		set_transient( $throttle_key, 'pending', self::THROTTLE_SECONDS );
 		try {
-			$status = CoreFactory::core()->returnHandler()->handle( (string) $order->get_id() );
+			$view = CoreFactory::core()->returnHandler()->view( (string) $order->get_id() );
 		} catch ( \Throwable $e ) {
 			// A store error (the events table, the order) must not break the page: the payer is
-			// told it is still being checked; the webhook and the reconcile apply it later.
+			// told the status could not be checked, with no payment step; the webhook and the
+			// reconcile apply it later.
 			CoreFactory::logger()->log(
 				'error',
 				'Return page: applying the payment read-back failed',
@@ -274,10 +351,41 @@ final class ReturnPage {
 					'exception' => $e::class,
 				)
 			);
-			return CustomerStatus::Processing;
+			$view = new ReturnView( CustomerStatus::Processing, true, self::last_confirmed( $order ) );
 		}
-		set_transient( $throttle_key, $status->value, self::THROTTLE_SECONDS );
-		return $status;
+		if ( $view->readFailed ) {
+			self::remember_read_failed( $order );
+		}
+		set_transient( $throttle_key, ( $view->readFailed ? self::STORED_PREFIX : '' ) . $view->status->value, self::THROTTLE_SECONDS );
+		return $view;
+	}
+
+	/**
+	 * The last confirmed state of the order's latest payment (display only), or null.
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	private static function last_confirmed( \WC_Order $order ): ?PaymentSnapshot {
+		try {
+			return CoreFactory::core()->lastConfirmedPayment( (string) $order->get_id() );
+		} catch ( \Throwable $e ) {
+			CoreFactory::logger()->log( 'warning', 'Return page: could not read the last confirmed payment state', array( 'exception' => $e::class ) );
+			return null;
+		}
+	}
+
+	/**
+	 * Marks the order's last read as failed, for the admin panel (logged when it cannot).
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	private static function remember_read_failed( \WC_Order $order ): void {
+		try {
+			$fresh = wc_get_order( $order->get_id() );
+			OrderRepository::remember_read_failed( $fresh instanceof \WC_Order ? $fresh : $order, time() );
+		} catch ( \Throwable $e ) {
+			CoreFactory::logger()->log( 'warning', 'Return page: could not remember the failed payment read', array( 'exception' => $e::class ) );
+		}
 	}
 
 	/**
@@ -298,6 +406,14 @@ final class ReturnPage {
 		}
 		$pay_url = self::$pay_urls[ $order_id ] ?? '';
 		$refusal = self::$refusals[ $order_id ] ?? null;
+		if ( isset( self::$stored[ $order_id ] ) ) {
+			// Liddie could not be read: the last stored status, said to be such, with the last
+			// confirmed figures and never a payment step.
+			$message = CustomerStatus::Processing === $status
+				? self::processing_text( self::CHECKING, self::$reloading[ $order_id ] ?? self::should_refresh( self::CHECKING, self::refreshes_done( $order_id ) ) )
+				: Messages::for_status( $status );
+			return self::render( $message, self::$stored[ $order_id ], '', '', Messages::last_confirmed_payer() );
+		}
 		if ( CustomerStatus::Unknown === $status && null !== $refusal ) {
 			return self::render( $refusal, array(), wc_get_checkout_url(), __( 'Return to checkout', 'liddie-for-woocommerce' ) );
 		}
@@ -326,9 +442,14 @@ final class ReturnPage {
 	 * @param list<array{0: string, 1: string}> $figures Label and value pairs.
 	 * @param string                            $url     Action URL, '' for none.
 	 * @param string                            $label   Action label.
+	 * @param string                            $notice  Sentence shown above the message ('' for none).
 	 */
-	public static function render( string $message, array $figures, string $url, string $label ): string {
-		$html = '<span class="liddie-return"><span class="liddie-return__message">' . esc_html( Messages::keep_figures_together( $message ) ) . '</span>';
+	public static function render( string $message, array $figures, string $url, string $label, string $notice = '' ): string {
+		$html = '<span class="liddie-return">';
+		if ( '' !== $notice ) {
+			$html .= '<span class="liddie-return__notice">' . esc_html( $notice ) . '</span>';
+		}
+		$html .= '<span class="liddie-return__message">' . esc_html( Messages::keep_figures_together( $message ) ) . '</span>';
 		if ( array() !== $figures ) {
 			$html .= '<span class="liddie-return__amounts">';
 			foreach ( $figures as [ $name, $value ] ) {

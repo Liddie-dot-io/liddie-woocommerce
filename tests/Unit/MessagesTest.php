@@ -173,6 +173,23 @@ final class MessagesTest extends TestCase {
 		self::assertSame( Terms::STATUS_BELOW_MINIMUM, Messages::below_minimum_heading() );
 		self::assertSame( Terms::RECEIVED, Messages::received_label() );
 		self::assertSame( Terms::REMAINING, Messages::remaining_label() );
+		self::assertSame( Terms::REVIEW_LABEL, Messages::review_label() );
+		self::assertSame( Terms::COIN, Messages::coin() );
+		self::assertSame( Terms::ENVIRONMENT, Messages::environment() );
+		self::assertSame(
+			array(
+				'label'   => Terms::PAYMENT_LIFETIME_LABEL,
+				'default' => Terms::PAYMENT_LIFETIME_DEFAULT,
+				'help'    => Terms::PAYMENT_LIFETIME_HELP,
+				'error'   => Terms::PAYMENT_LIFETIME_ERROR,
+			),
+			Messages::payment_lifetime()
+		);
+		self::assertSame( Terms::REVIEW_NOTICE, Messages::review_notice() );
+		self::assertSame( Terms::LAST_CONFIRMED, Messages::last_confirmed() );
+		self::assertSame( Terms::LAST_CONFIRMED_NOTICE, Messages::last_confirmed_notice() );
+		self::assertSame( CustomerMessages::STATUS_LAST_CONFIRMED, Messages::last_confirmed_payer() );
+		self::assertSame( Terms::shopperMessages()['lastConfirmed'], Messages::last_confirmed_payer() );
 		self::assertSame(
 			array(
 				'sandbox'    => Terms::ENVIRONMENT_SANDBOX,
@@ -248,6 +265,8 @@ final class MessagesTest extends TestCase {
 			'Each currency has a minimum',
 			'Outstanding',
 			'Still to pay',
+			'Needs review',
+			'need review.',
 		);
 		foreach ( self::source_files() as $file ) {
 			$source = (string) file_get_contents( $file );

@@ -199,6 +199,14 @@
 	background: #fcf9e8;
 }
 
+/* Liddie could not be read: the figures below are the last confirmed ones. WordPress's info blue. */
+.liddie-order-panel__stale {
+	margin: 0 0 10px;
+	padding: 8px 10px;
+	border-left: 4px solid #72aee6;
+	background: #f0f6fc;
+}
+
 /* A field refused by the last save: WordPress's own error red, and the message under it. */
 .liddie-invalid,
 input.liddie-invalid,

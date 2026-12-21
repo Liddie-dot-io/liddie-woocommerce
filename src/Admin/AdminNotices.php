@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Liddie\WooCommerce\Admin;
 
+use Liddie\WooCommerce\I18n\Messages;
 use Liddie\WooCommerce\Plugin;
 use Liddie\WooCommerce\Settings\OptionSettingsStore;
 use Liddie\WooCommerce\Store\OrderRepository;
@@ -159,7 +160,7 @@ final class AdminNotices {
 		if ( $count < 1 ) {
 			return;
 		}
-		echo '<div class="notice notice-warning"><p><strong>' . esc_html__( 'Liddie payments need review.', 'liddie-for-woocommerce' ) . '</strong> '
+		echo '<div class="notice notice-warning"><p><strong>' . esc_html( Messages::review_notice() ) . '</strong> '
 			. esc_html(
 				sprintf(
 					/* translators: %d: number of orders */

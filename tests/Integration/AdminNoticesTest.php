@@ -11,6 +11,7 @@ namespace Liddie\WooCommerce\Tests\Integration;
 
 use Liddie\WooCommerce\Admin\AdminNotices;
 use Liddie\WooCommerce\Store\OrderRepository;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
 
 final class AdminNoticesTest extends IntegrationCase {
 
@@ -46,6 +47,8 @@ final class AdminNoticesTest extends IntegrationCase {
 
 		self::assertSame( $before + 3, self::count_in( $html ) );
 		self::assertStringContainsString( AdminNotices::REVIEW_FILTER . '=1', $html );
+		self::assertStringContainsString( '<strong>' . esc_html( Terms::REVIEW_NOTICE ) . '</strong>', $html, 'the banner says the term table sentence' );
+		self::assertStringNotContainsString( 'need review', $html );
 	}
 
 	public function test_the_review_link_filters_the_order_list_for_shop_managers_only(): void {

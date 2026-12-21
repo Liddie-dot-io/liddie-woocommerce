@@ -200,6 +200,14 @@
 	display: block;
 }
 
+/* Liddie could not be read just now: the status below is the last confirmed one. */
+.liddie-return__notice {
+	display: block;
+	padding: 0.5em 0.75em;
+	border-left: 3px solid #2262ff;
+	background: rgba(34, 98, 255, 0.07);
+}
+
 .liddie-return__amounts {
 	display: grid;
 	grid-template-columns: max-content minmax(0, 1fr);

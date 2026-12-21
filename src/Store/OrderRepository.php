@@ -17,7 +17,9 @@ use Liddie\WooCommerce\Plugin;
 use Liddie\WooCommerce\Settings\GatewayOptions;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\Order;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\OrderState;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\PaymentSnapshot;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\OrderStore;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Port\StoresPaymentSnapshots;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\ReadBackDecision;
 
 defined( 'ABSPATH' ) || exit;
@@ -34,8 +36,10 @@ defined( 'ABSPATH' ) || exit;
  * - Once payment_complete() went through, the order carries META_PAID_BY (and WooCommerce's
  *   own paid date). An order with either is paid for good: a stalled-claim takeover, a lost
  *   claim table (reinstall) or a merchant moving it back to on-hold never fulfils it again.
+ * - The last confirmed state of the order's latest payment (the core's PaymentSnapshot, display
+ *   only) is one order meta value, written through the WooCommerce order API on both storages.
  */
-final class OrderRepository implements OrderStore {
+final class OrderRepository implements OrderStore, StoresPaymentSnapshots {
 
 	public const META_PAYMENT_ID   = '_liddie_payment_id';
 	public const META_REFERENCE    = '_liddie_reference';
@@ -60,6 +64,16 @@ final class OrderRepository implements OrderStore {
 	 * the prune of old rows and an uninstall.
 	 */
 	public const META_RECEIVED = '_liddie_received';
+	/**
+	 * The last confirmed state of the order's latest payment (PaymentSnapshot::toJson(), about
+	 * 200 bytes): display only, read when Liddie cannot be reached (return page, order panel).
+	 */
+	public const META_SNAPSHOT = '_liddie_last_confirmed';
+	/**
+	 * Unix time of the last payment read that failed (return page or "Check the Liddie payment
+	 * now"); deleted by the next successful read of the order's latest payment. Display only.
+	 */
+	public const META_READ_FAILED_AT = '_liddie_read_failed_at';
 
 	/** WooCommerce statuses from which a Liddie payment may move the order to paid. */
 	public const PAYABLE_STATUSES = array( 'pending', 'failed', 'on-hold' );
@@ -609,9 +623,73 @@ final class OrderRepository implements OrderStore {
 				$changed = true;
 			}
 		}
+		if ( '' !== self::meta_string( $order, self::META_READ_FAILED_AT ) ) {
+			// This read succeeded: the panel shows live figures again.
+			$order->delete_meta_data( self::META_READ_FAILED_AT );
+			$changed = true;
+		}
 		if ( $changed ) {
 			$order->save_meta_data();
 		}
+	}
+
+	/**
+	 * Stores the last confirmed state of the order's latest payment (the core's text, checked
+	 * for size; the core treats what it reads back as untrusted anyway).
+	 *
+	 * @param string $order_id Internal order id.
+	 * @param string $snapshot PaymentSnapshot::toJson().
+	 * @throws \RuntimeException When the order does not exist or the text is oversized (the core logs it).
+	 */
+	public function saveLiddieSnapshot( string $order_id, string $snapshot ): void { // phpcs:ignore WordPress.NamingConventions.ValidFunctionName.MethodNameInvalid -- Implements the core's StoresPaymentSnapshots interface.
+		if ( '' === $snapshot || strlen( $snapshot ) > PaymentSnapshot::MAX_JSON_BYTES ) {
+			throw new \RuntimeException( 'Snapshot text refused' );
+		}
+		$order = $this->load( $order_id );
+		if ( null === $order ) {
+			throw new \RuntimeException( 'Order not found' );
+		}
+		if ( self::meta_string( $order, self::META_SNAPSHOT ) === $snapshot ) {
+			return;
+		}
+		$order->update_meta_data( self::META_SNAPSHOT, $snapshot );
+		$order->save_meta_data();
+	}
+
+	/**
+	 * The stored last confirmed state text of the order, or null.
+	 *
+	 * @param string $order_id Internal order id.
+	 */
+	public function loadLiddieSnapshot( string $order_id ): ?string { // phpcs:ignore WordPress.NamingConventions.ValidFunctionName.MethodNameInvalid -- Implements the core's StoresPaymentSnapshots interface.
+		$order = $this->load( $order_id );
+		if ( null === $order ) {
+			return null;
+		}
+		$value = self::meta_string( $order, self::META_SNAPSHOT );
+		return '' === $value ? null : $value;
+	}
+
+	/**
+	 * Remembers that a read of the order's payment failed just now (display only: the order
+	 * panel then says its figures are the last confirmed ones).
+	 *
+	 * @param \WC_Order $order Order.
+	 * @param int       $now   Unix time.
+	 */
+	public static function remember_read_failed( \WC_Order $order, int $now ): void {
+		$order->update_meta_data( self::META_READ_FAILED_AT, (string) $now );
+		$order->save_meta_data();
+	}
+
+	/**
+	 * Unix time of the last failed read not followed by a successful one, or null.
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	public static function read_failed_at( \WC_Order $order ): ?int {
+		$value = self::meta_string( $order, self::META_READ_FAILED_AT );
+		return 1 === preg_match( '/^[1-9]\d{0,11}$/D', $value ) ? (int) $value : null;
 	}
 
 	/**

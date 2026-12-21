@@ -83,7 +83,7 @@ final class SettingsForm {
 				'description' => __( 'Create an API key and a webhook in the Liddie dashboard (Developers). Use the sandbox to test without real money.', 'liddie-for-woocommerce' ),
 			),
 			'environment'      => array(
-				'title'       => __( 'Environment', 'liddie-for-woocommerce' ),
+				'title'       => Messages::environment(),
 				'type'        => 'select',
 				'class'       => 'wc-enhanced-select',
 				'default'     => 'sandbox',
@@ -126,11 +126,11 @@ final class SettingsForm {
 				),
 			),
 			'expires_in'       => array(
-				'title'             => __( 'Payment lifetime (minutes)', 'liddie-for-woocommerce' ),
+				'title'             => Messages::payment_lifetime()['label'],
 				'type'              => 'number',
 				'default'           => '',
-				'placeholder'       => __( 'Liddie default', 'liddie-for-woocommerce' ),
-				'description'       => __( 'How long the payer has to send the payment, from 1 to 2880 minutes. Leave empty for the Liddie default.', 'liddie-for-woocommerce' ),
+				'placeholder'       => Messages::payment_lifetime()['default'],
+				'description'       => Messages::payment_lifetime()['help'],
 				'desc_tip'          => true,
 				'custom_attributes' => array(
 					'min'  => (string) PaymentLifetime::MIN_MINUTES,
@@ -165,7 +165,7 @@ final class SettingsForm {
 	public static function render_header(): void {
 		$environments = Messages::environment_labels();
 		echo '<div class="liddie-admin-header">';
-		echo '<img class="liddie-admin-header__logo" src="' . esc_url( Plugin::asset_url( 'assets/images/liddie-logo.svg' ) ) . '" alt="' . esc_attr__( 'Liddie', 'liddie-for-woocommerce' ) . '" width="132" height="31" />';
+		echo '<img class="liddie-admin-header__logo" src="' . esc_url( Plugin::asset_url( 'assets/images/liddie-logo.svg' ) ) . '" alt="' . esc_attr( Messages::method_name() ) . '" width="132" height="31" />';
 		echo '<div class="liddie-admin-header__text"><p>' . esc_html__( 'Accept crypto payments. Every payment is read back from Liddie with your API key before an order is marked as paid; webhooks only tell the store when to look.', 'liddie-for-woocommerce' ) . '</p>';
 		echo '<p class="liddie-admin-header__links"><a href="' . esc_url( 'https://docs.liddie.io' ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Documentation', 'liddie-for-woocommerce' ) . '</a>';
 		echo '<a href="' . esc_url( admin_url( 'admin.php?page=wc-status&tab=logs&source=' . rawurlencode( 'liddie-for-woocommerce' ) ) ) . '">' . esc_html__( 'Logs', 'liddie-for-woocommerce' ) . '</a></p></div>';
@@ -196,7 +196,7 @@ final class SettingsForm {
 		$lifetime = trim( $value( 'expires_in' ) );
 		$expires  = PaymentLifetime::formToSeconds( $lifetime );
 		if ( null === $expires ) {
-			$errors['expires_in'] = __( 'The payment lifetime must be between 1 and 2880 minutes, or empty for the Liddie default.', 'liddie-for-woocommerce' );
+			$errors['expires_in'] = Messages::payment_lifetime()['error'];
 			$expires              = '';
 		}
 
@@ -372,7 +372,7 @@ final class SettingsForm {
 					$errors['enabled'] = __( 'Enter the API key and the webhook signing secret before enabling the payment method.', 'liddie-for-woocommerce' );
 					break;
 				case SettingsValidator::FIELD_EXPIRES_IN:
-					$errors['expires_in'] = __( 'The payment lifetime must be between 1 and 2880 minutes, or empty for the Liddie default.', 'liddie-for-woocommerce' );
+					$errors['expires_in'] = Messages::payment_lifetime()['error'];
 					break;
 				default:
 					$errors['enabled'] ??= __( 'A setting is not valid. Check the values and save again.', 'liddie-for-woocommerce' );

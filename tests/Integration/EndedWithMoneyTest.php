@@ -34,7 +34,7 @@ final class EndedWithMoneyTest extends IntegrationCase {
 				remove_filter( 'query', $this->broken_reads );
 				$this->broken_reads = null;
 			}
-			foreach ( array( 'statuses', 'stages', 'pay_urls', 'remaining', 'reloading', 'refusals', 'received' ) as $property ) {
+			foreach ( array( 'statuses', 'stages', 'pay_urls', 'remaining', 'reloading', 'refusals', 'received', 'stored' ) as $property ) {
 				( new \ReflectionProperty( ReturnPage::class, $property ) )->setValue( null, array() );
 			}
 			unset( $_POST[ CurrencyPicker::FIELD ] );
@@ -396,7 +396,7 @@ final class EndedWithMoneyTest extends IntegrationCase {
 		self::assertMatchesRegularExpression( '#<dt>Requested</dt><dd>0\.5\x{00A0}LTC#u', $panel );
 		self::assertMatchesRegularExpression( '#<dt>Received</dt><dd>0\.2\x{00A0}LTC#u', $panel );
 		self::assertMatchesRegularExpression( '#<dt>Remaining</dt><dd>0\.3\x{00A0}LTC#u', $panel );
-		self::assertStringContainsString( 'Needs review', $panel );
+		self::assertStringContainsString( 'Under review: read the order notes', $panel );
 	}
 
 	public function test_an_order_woocommerce_already_cancelled_is_read_again_and_flagged(): void {

@@ -18,6 +18,7 @@ use Liddie\WooCommerce\Settings\GatewayOptions;
 use Liddie\WooCommerce\Store\OrderRepository;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\CustomerStatus;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\OrderState;
+use LiddieWooCommerce\Vendor\Liddie\PluginCore\Domain\PaymentSnapshot;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\CustomerMessages;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\I18n\Terms;
 use LiddieWooCommerce\Vendor\Liddie\PluginCore\Service\PaymentCreationFailed;
@@ -474,6 +475,27 @@ final class CheckoutTest extends TestCase {
 		self::assertSame( CustomerMessages::STATUS_AWAITING_PAYMENT, ReturnPage::processing_text( ReturnPage::AWAITING, true ) );
 		self::assertSame( CustomerMessages::STATUS_PARTIALLY_PAID, ReturnPage::processing_text( ReturnPage::PARTIAL, false ) );
 		self::assertStringContainsString( 'being confirmed', ReturnPage::processing_text( ReturnPage::CONFIRMING, true ) );
+	}
+
+	public function test_last_confirmed_figures_never_tell_the_payer_to_send_more_to_an_ended_payment(): void {
+		$snapshot = new PaymentSnapshot( str_repeat( 'a', 24 ), CustomerStatus::PartiallyPaid, '0.5', '0.2', 'USDT_TRC20', 1 );
+		self::assertSame(
+			array( array( 'Requested', '0.5 USDT' ), array( 'Received', '0.2 USDT' ), array( 'Remaining', '0.3 USDT' ) ),
+			ReturnPage::last_confirmed_figures( $snapshot, CustomerStatus::Processing ),
+			'an open payment: the rest may still be sent'
+		);
+		foreach ( array( CustomerStatus::Underpaid, CustomerStatus::UnderReview, CustomerStatus::Expired, CustomerStatus::Cancelled ) as $status ) {
+			self::assertSame(
+				array( array( 'Requested', '0.5 USDT' ), array( 'Received', '0.2 USDT' ) ),
+				ReturnPage::last_confirmed_figures( $snapshot, $status ),
+				$status->name
+			);
+		}
+		self::assertSame( array(), ReturnPage::last_confirmed_figures( null, CustomerStatus::Underpaid ), 'nothing stored: no figures, never a guess' );
+		$unknown = new PaymentSnapshot( str_repeat( 'b', 24 ), CustomerStatus::PartiallyPaid, '0.5', null, 'LTC', 1 );
+		self::assertSame( array( array( 'Requested', '0.5 LTC' ) ), ReturnPage::last_confirmed_figures( $unknown, CustomerStatus::Processing ), 'an unknown Received is left out, and so is a Remaining built on it' );
+		$nothing = new PaymentSnapshot( str_repeat( 'c', 24 ), CustomerStatus::AwaitingPayment, '0.5', '0', 'LTC', 1 );
+		self::assertSame( array( array( 'Requested', '0.5 LTC' ), array( 'Received', '0 LTC' ) ), ReturnPage::last_confirmed_figures( $nothing, CustomerStatus::Processing ), 'nothing received: no Remaining equal to the total' );
 	}
 
 	public function test_return_page_names_what_is_still_due_on_a_partial_payment(): void {

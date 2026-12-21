@@ -191,6 +191,73 @@ final class Messages {
 	}
 
 	/**
+	 * The admin badge of an order whose Liddie payment waits for a person (Terms::REVIEW_LABEL,
+	 * the same word as the Under review status).
+	 */
+	public static function review_label(): string {
+		return __( 'Under review', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * The admin banner over orders held for review (Terms::REVIEW_NOTICE).
+	 */
+	public static function review_notice(): string {
+		return __( 'Liddie payments under review.', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * Label of the time the shown figures were last confirmed (Terms::LAST_CONFIRMED).
+	 */
+	public static function last_confirmed(): string {
+		return __( 'Last confirmed', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * The admin sentence when Liddie could not be read and the panel shows the last confirmed
+	 * status and figures (Terms::LAST_CONFIRMED_NOTICE).
+	 */
+	public static function last_confirmed_notice(): string {
+		return __( 'Liddie could not be reached just now. The status and figures shown are the last confirmed ones.', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * The payer sentence above the status when Liddie could not be read just now
+	 * (CustomerMessages::STATUS_LAST_CONFIRMED); no payment step is offered with it.
+	 */
+	public static function last_confirmed_payer(): string {
+		return __( 'We could not check your payment just now. This is its last confirmed status.', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * The crypto asset a payment is made in, as a label (Terms::COIN).
+	 */
+	public static function coin(): string {
+		return __( 'Coin', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * Label of the environment setting (Terms::ENVIRONMENT).
+	 */
+	public static function environment(): string {
+		return __( 'Environment', 'liddie-for-woocommerce' );
+	}
+
+	/**
+	 * The payment lifetime setting: label, placeholder, help and error
+	 * (Terms::PAYMENT_LIFETIME_LABEL, _DEFAULT, _HELP and _ERROR).
+	 *
+	 * @return array{label: string, default: string, help: string, error: string}
+	 */
+	public static function payment_lifetime(): array {
+		return array(
+			'label'   => __( 'Payment lifetime (minutes)', 'liddie-for-woocommerce' ),
+			'default' => __( 'Liddie default', 'liddie-for-woocommerce' ),
+			'help'    => __( 'How long the payer has to send the payment, from 1 to 2880 minutes. Leave empty for the Liddie default.', 'liddie-for-woocommerce' ),
+			'error'   => __( 'The payment lifetime must be between 1 and 2880 minutes, or empty for the Liddie default.', 'liddie-for-woocommerce' ),
+		);
+	}
+
+	/**
 	 * Label of the setting that lists the coins the payer may choose from (Terms::ACCEPTED_COINS).
 	 */
 	public static function accepted_coins(): string {
