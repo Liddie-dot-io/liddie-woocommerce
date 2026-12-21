@@ -251,7 +251,8 @@ final class CheckoutTest extends TestCase {
 
 	public function test_a_eur_figure_without_its_usd_minimum_keeps_only_the_refused_total(): void {
 		// Core 5ccd305: a stated EUR figure with no USD anchor is not kept as a figure (it could
-		// never be told out of date); the certain refusal still marks the refused total.
+		// never be told out of date); the certain refusal still marks the refused total. Core
+		// 0.3.1: that refused total is quoted with the figure its own refusal stated.
 		self::accept( 'LTC', 'BTC' );
 		self::publish_sandbox();
 		$refusal = new PaymentCreationFailed( PaymentCreationFailed::BELOW_MINIMUM, 'x', null, null, true, '23', 'EUR' );
@@ -259,7 +260,7 @@ final class CheckoutTest extends TestCase {
 
 		$btc = self::hint_for( 'BTC', '22.00' );
 		self::assertTrue( $btc->isDisabled() );
-		self::assertSame( 'Unavailable', CurrencyPicker::hint_text( $btc ), 'no figure without its anchor' );
+		self::assertSame( 'Minimum 23.00 EUR', CurrencyPicker::hint_text( $btc ), 'the refusal is quoted with its own figure' );
 		self::assertFalse( self::hint_for( 'BTC', '22.50' )->isDisabled(), 'a larger total: Liddie answers' );
 	}
 
