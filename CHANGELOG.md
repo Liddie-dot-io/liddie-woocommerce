@@ -4,14 +4,50 @@ All notable changes to Liddie Crypto Payments for WooCommerce are documented her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.2] - 2026-12-21
 
 ### Fixed
+
+- **Money safety:** when Liddie could not be read, the order-received page said the payment
+  was "being confirmed" and still offered "Return to the payment page" / "Pay for this order",
+  also for an order whose payment had already ended Underpaid, Expired or Cancelled. The page now
+  renders the core's `ReturnHandler::view()` (core 0.3.1): after a failed read it shows the last
+  STORED state (an Underpaid order stays Underpaid, also when it is on hold; only an open order
+  reads Confirming), the sentence "We could not check your payment just now. This is its last
+  confirmed status." (`CustomerMessages::STATUS_LAST_CONFIRMED`) and the last confirmed
+  Requested / Received figures (Remaining only while the payment is still open), and never a
+  payment step: every payment link is gated on `ReturnView::mayOfferPayment()`. A store error
+  during the read takes the same path. A throttled reload repeats the stored answer.
+- The order store keeps the last confirmed state of the order's latest payment
+  (`Port\StoresPaymentSnapshots`): `OrderRepository::saveLiddieSnapshot()` /
+  `loadLiddieSnapshot()`, one order meta value `_liddie_last_confirmed` written through the
+  WooCommerce order API (HPOS and posts storage), at most 1024 bytes. Display only: nothing that
+  decides money reads it.
+- The Liddie order panel shows, after a failed read ("Check the Liddie payment now" or the
+  return page, remembered as `_liddie_read_failed_at` until the next successful read), the
+  sentence "Liddie could not be reached just now. The status and figures shown are the last
+  confirmed ones." (`Terms::LAST_CONFIRMED_NOTICE`), a "Last confirmed" time and the core's last
+  confirmed status, Requested, Received and Remaining instead of the recorded display figures.
+  The same figures are used when the recorded ones are missing. The order note of the check
+  action says so too.
+- The panel of a paid order no longer repeats the payment id in a "Paid by" row; the row is
+  shown only when another payment than the latest one paid the order.
+
+### Changed
+
+- "Needs review" is gone: the order panel badge reads "Under review: read the order notes, ..."
+  (`Terms::REVIEW_LABEL`) and the admin banner "Liddie payments under review."
+  (`Terms::REVIEW_NOTICE`); the term scan bans the old wording. The order panel "Coin" row, the
+  "Environment" setting, the payment lifetime label, placeholder, help and error, and the logo
+  text now come from `Messages` helpers pinned to the core term table.
+- Bundled core 0.3.1 (edb9c60). Translation template regenerated.
+
+### Fixed (also in 0.3.2)
 
 - **Money risk:** a Liddie payment that ended (expired, cancelled or failed) after part of the
   amount arrived was treated as a clean expiry: the order stayed pending and the payer was
   offered "Pay for this order" for the full total, so they could pay twice. The core
-  (liddie-plugin-core ad54105) now holds it as Underpaid (on-hold, "Needs review", note
+  (liddie-plugin-core ad54105) now holds it as Underpaid (on-hold, "Under review", note
   `Terms::NOTE_UNDERPAID_ENDED`), or for review when the ended payment claims the whole amount;
   a stale "0" or a missing amount after a partial deposit counts as unknown, never as nothing.
   In the plugin:
@@ -63,7 +99,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
   Received: ... Remaining: ... The payer can still send the remaining amount." instead of
   "x of y received so far. Waiting for the rest.". Remaining is exact; a read-back without
   usable figures prints "?" instead of a made-up remainder.
-- Core bundle rebuilt from liddie-plugin-core ad54105.
+- Core bundle rebuilt from liddie-plugin-core ad54105 (now 0.3.1, above).
 
 ### Fixed
 

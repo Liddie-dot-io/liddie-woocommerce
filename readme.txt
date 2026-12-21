@@ -4,7 +4,7 @@ Tags: crypto, payments, bitcoin, usdt, stablecoin
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 0.3.1
+Stable tag: 0.3.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -111,6 +111,11 @@ WooCommerce > Status > Logs, source `liddie-for-woocommerce`. Turn on "Debug log
 
 == Changelog ==
 
+= 0.3.2 =
+* Money safety: a payment that expired or was cancelled after part of the amount arrived is held as Underpaid and the payer is never offered a new payment for the full total.
+* When Liddie cannot be reached, the return page shows the last confirmed status and amounts and offers no payment step; the order panel says so and shows the last confirmed amounts.
+* The order panel and the admin notice use the shared term "Under review"; a paid order no longer shows its payment id twice.
+
 = 0.3.1 =
 * An amount and its currency ("23.00 EUR") always stay on one line in the coin tiles, the checkout notices and the order panel.
 * On a wide checkout the coin tiles wrap to a second row instead of squeezing six into one row.
@@ -137,6 +142,9 @@ WooCommerce > Status > Logs, source `liddie-for-woocommerce`. Turn on "Debug log
 * First release: classic and block checkout, HPOS, cryptocurrency picker with minimums, verified webhooks, return page and scheduled payment check, order panel, connection test.
 
 == Upgrade Notice ==
+
+= 0.3.2 =
+Money-safety fix: a partly paid payment that ended is never offered for payment again, and the return page never offers a payment step when Liddie cannot be reached. Update every store.
 
 = 0.3.1 =
 Checkout layout fixes: amounts stay next to their currency and coin tiles wrap to a second row on wide screens.
